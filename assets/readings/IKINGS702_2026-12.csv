@@ -1,3 +1,6 @@
 stationID,obsTimeUtc,obsTimeLocal,epoch,tz,lat,lon,solarRadiationHigh,uvHigh,winddirAvg,humidityHigh,humidityLow,humidityAvg,qcStatus,tempHigh,tempLow,tempAvg,windspeedHigh,windspeedLow,windspeedAvg,windgustHigh,windgustLow,windgustAvg,dewptHigh,dewptLow,dewptAvg,windchillHigh,windchillLow,windchillAvg,heatindexHigh,heatindexLow,heatindexAvg,pressureMax,pressureMin,pressureTrend,precipRate,precipTotal
 IKINGS702,2026-12-01T08:05:00Z,2026-12-01 00:05:00,1796112300,America/Los_Angeles,36.517,-119.519,0.0,0.0,60,92,92,92,1,58,58,58,2,2,2,3,3,3,55,55,55,58,58,58,58,58,58,29.71,29.71,,0.07,0.0
 IKINGS702,2026-12-01T08:10:00Z,2026-12-01 00:10:00,1796112600,America/Los_Angeles,36.517,-119.519,0.0,0.0,71,93,93,93,1,57,57,57,2,2,2,5,5,5,55,55,55,57,57,57,57,57,57,29.71,29.71,,0.09,0.01
+IKINGS702,2026-12-01T08:15:00Z,2026-12-01 00:15:00,1796112900,America/Los_Angeles,36.517,-119.519,0.0,0.0,69,93,93,93,1,57,57,57,4,4,4,6,6,6,55,55,55,57,57,57,57,57,57,29.7,29.7,,0.09,0.01
+IKINGS702,2026-12-01T08:20:00Z,2026-12-01 00:20:00,1796113200,America/Los_Angeles,36.517,-119.519,0.0,0.0,81,94,94,94,1,57,57,57,3,3,3,6,6,6,55,55,55,57,57,57,57,57,57,29.7,29.7,,0.08,0.01
+IKINGS702,2026-12-01T08:25:00Z,2026-12-01 00:25:00,1796113500,America/Los_Angeles,36.517,-119.519,0.0,0.0,79,93,93,93,1,57,57,57,4,4,4,8,8,8,55,55,55,57,57,57,57,57,57,29.69,29.69,,0.05,0.01
