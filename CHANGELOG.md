@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.2.3 (2026-12-15)
+
+- The water tube on the Precipitation tile now draws gauge water in the snow color during a thaw, when nothing is confirmed falling, so melting snow no longer looks like rain.
+
 ## 1.2.2 (2026-12-15)
 
 - **Snow is no longer counted twice in the precipitation totals.** The rain gauge catches snow when it melts, so its water already includes some of the snow. The Precipitation tile, the daily summary and the chart tooltip now count that water once, using whichever is larger: the gauge or the snow estimate turned into water. During a thaw the tile says the rain figure may include melt. Places you look up still add rain and snow, since they have no gauge.
