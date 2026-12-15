@@ -2,6 +2,12 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.2.4 (2026-12-15)
+
+- Fog and mist can now be reported during a thaw. The check used to switch off whenever the rain gauge read any water, which melting snow keeps doing for hours.
+- The Precipitation tile says "may include melt" during a thaw even when only a dusting of snow fell, and drops the made-up rain rate.
+- The daily Precipitation chart draws the rain bar as the gauge water beyond the snow water, so melted snow is not drawn as rain and as snow. The tooltip total no longer double counts.
+
 ## 1.2.3 (2026-12-15)
 
 - The water tube on the Precipitation tile now draws gauge water in the snow color during a thaw, when nothing is confirmed falling, so melting snow no longer looks like rain.

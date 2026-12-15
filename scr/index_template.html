@@ -615,12 +615,12 @@ function dailyRain(stations){
   const title="Precipitation per day", SNOWC=SNOW_FILL;
   const dates=[...new Set(stations.flatMap(s=>dailyFor(s).map(d=>d.date)))].sort();
   const dayOf=(s,dt)=>s.daily.find(x=>x.date===dt);
-  const val=(s,dt)=>{ const d=dayOf(s,dt); return d?d.rain:0; };
+  const val=(s,dt)=>{ const d=dayOf(s,dt); if(!d) return 0; if(d.rain==null||d.mr) return d.rain; return gaugeWater(d.rain,snowOf(s,dt)).rain; };   /* gauge days: the rain bar is the gauge water beyond the snow water, so melted snow is not drawn twice (added 2026-12-15) */
   const snowOf=(s,dt)=>{ const d=dayOf(s,dt); return d&&d.snow!=null&&d.snow>=SNOW_SHOW?d.snow:0; };
   const withSnow=stations.filter(s=>dates.some(dt=>snowOf(s,dt)>0));
   let legendItems=stations.length>1?stations.map(s=>({name:s.label,color:color[s.id],box:true})):[];
   if(withSnow.length){
-    if(stations.length===1) legendItems=[{name:"Rain gauge, left axis",color:color[stations[0].id],box:true}];
+    if(stations.length===1) legendItems=[{name:"Rain, left axis",color:color[stations[0].id],box:true}];
     legendItems.push({name:"Snow, right axis (model estimate)",color:SNOWC,box:true});
   }
   const series=stations.flatMap(s=>{
@@ -630,8 +630,8 @@ function dailyRain(stations){
   });
   return chartCard({title:title,kind:"bar",legend:legendItems,forceLegend:withSnow.length>0,
     spec:()=>({title:title,cats:dates,series:series,tip:stations.length!==1?null:(ci=>{
-      const s=stations[0], dt=dates[ci], r=val(s,dt)||0, sn=snowOf(s,dt), rows=[{name:"Rain gauge",color:color[s.id],value:fmt2(r)+" in"}];
-      if(sn>0){ rows.push({name:"Snow (model estimate)",color:SNOWC,value:snowStr(sn)+" in"}); rows.push({name:"Water total",color:DASH_LINE,value:fmt2((dayOf(s,dt)&&dayOf(s,dt).mr)?r+sn/SNOW_PER_WATER:Math.max(r,sn/SNOW_PER_WATER))+" in"}); }
+      const s=stations[0], dt=dates[ci], r=val(s,dt)||0, sn=snowOf(s,dt), rows=[{name:"Rain (gauge beyond snow water)",color:color[s.id],value:fmt2(r)+" in"}];
+      if(sn>0){ rows.push({name:"Snow (model estimate)",color:SNOWC,value:snowStr(sn)+" in"}); rows.push({name:"Water total",color:DASH_LINE,value:fmt2(r+sn/SNOW_PER_WATER)+" in"}); }
       return rows; })}),
     table:{head:["Date",...stations.flatMap(s=>[short(s)+" rain (in)",...(withSnow.includes(s)?[short(s)+" snow (in)"]:[])])],
       rows:()=>[...dates].reverse().map(dt=>[mdy(dt),...stations.flatMap(s=>[fmt2(val(s,dt)),...(withSnow.includes(s)?[snowStr(snowOf(s,dt))]:[])])])}});
@@ -1117,7 +1117,7 @@ function tileInfo(s,k){
     case "press": return [fmt2(L.press)+" in",""];
     case "rain": { const p=precipParts(s);
       if(p.showSnow) return [fmt2(p.water)+" in","rain "+fmt2(p.rain)+" in"+((s.cvFx||!stationMelt(s)||!(p.rain>0))?"":" (may include melt)"),null,"snow "+snowStr(p.snow)+" in"];
-      return [fmt2(p.water)+" in", L.rainRate?"rate "+fmt2(L.rainRate)+" in/hr":""]; }
+      return [fmt2(p.water)+" in", (!s.cvFx&&stationGaugeDry(s)&&p.water>0)?"may include melt":(L.rainRate?"rate "+fmt2(L.rainRate)+" in/hr":"")]; }
     case "hilo": return [fmt0(L.todayHi)+"° / "+fmt0(L.todayLo)+"°","so far today",offDial(L.todayLo,L.todayHi)];
   }
 }
@@ -1185,8 +1185,9 @@ async function stationType(s){
 /* Fog from the station's own readings (it has no visibility sensor). Tested 2026-11-22 against airport fog reports (Oct 15 to Nov 20, 3 stations, 35 fog events): FOG = dew point within 2F of the temperature, humidity 96 or more, wind 5 or less; MIST = within 3F, humidity 93 or more, wind 7 or less. Both need no rain and must hold for the last 30 minutes of readings we have. The mist rule caught 33 of 35 airport fogs; nearly all its extra episodes lined up with airport mist reports (3 of 76 had neither). */
 function stationDewSpread(t,h){ if(t==null||h==null||h<=0) return null; const c=(t-32)/1.8, g=(17.62*c)/(243.12+c)+Math.log(Math.min(h,100)/100); return t-((243.12*g/(17.62-g))*1.8+32); }
 function stationFog(s){
-  const L=s.latest; if(statusOf(s).cls!=="ok"||L.temp==null||L.hum==null||L.wind==null||(+L.rainRate||0)>0||stationRain(s)) return null;
-  const rows=[[L.temp,L.hum,+L.wind||0,+L.rainRate||0]]; (s.recent||[]).forEach(r=>{ if(r[0]>=L.epoch-1800&&r[0]<L.epoch) rows.push([r[1],r[3],+r[4]||0,+r[7]||0]); });
+  const L=s.latest, gd=stationGaugeDry(s);   /* during a thaw with nothing confirmed falling, the gauge rate is melt, so it does not block fog (added 2026-12-15) */
+  if(statusOf(s).cls!=="ok"||L.temp==null||L.hum==null||L.wind==null||(!gd&&(+L.rainRate||0)>0)||stationRain(s)) return null;
+  const rows=[[L.temp,L.hum,+L.wind||0,gd?0:(+L.rainRate||0)]]; (s.recent||[]).forEach(r=>{ if(r[0]>=L.epoch-1800&&r[0]<L.epoch) rows.push([r[1],r[3],+r[4]||0,gd?0:(+r[7]||0)]); });
   const ok=(sp,h,w)=>rows.every(r=>{ const d=stationDewSpread(r[0],r[1]); return d!=null&&d<=sp&&r[1]>=h&&r[2]<=w&&r[3]===0; });
   if(ok(2,96,5)) return {lvl:2,words:"Fog"}; if(ok(3,93,7)) return {lvl:1,words:"Mist"}; return null; }
 /* Fog, mist, haze or smoke the nearest airport reports while this station does not look foggy: shown as "nearby". */
@@ -3086,7 +3087,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.2.3. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.2.4. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar from the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/")," (NWS NEXRAD), with rainfall and precipitation type from NOAA MRMS and HRRR, and ",A("RainViewer","https://www.rainviewer.com/")," as a backup. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }
