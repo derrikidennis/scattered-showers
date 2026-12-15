@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.2.1 (2026-12-15)
+
+- **Melting snow no longer shows up as rain.** After a freeze, snow can sit in the rain gauge and melt later, and the gauge reads that as rain. For a day after a freeze, the banner now only shows gauge rain when radar or the nearest airport agrees that something is falling. If it does not, the note under the banner says it is probably melting snow.
+
 ## 1.2.0 (2026-11-23)
 
 New
