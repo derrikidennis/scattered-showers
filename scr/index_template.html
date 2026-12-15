@@ -631,7 +631,7 @@ function dailyRain(stations){
   return chartCard({title:title,kind:"bar",legend:legendItems,forceLegend:withSnow.length>0,
     spec:()=>({title:title,cats:dates,series:series,tip:stations.length!==1?null:(ci=>{
       const s=stations[0], dt=dates[ci], r=val(s,dt)||0, sn=snowOf(s,dt), rows=[{name:"Rain gauge",color:color[s.id],value:fmt2(r)+" in"}];
-      if(sn>0){ rows.push({name:"Snow (model estimate)",color:SNOWC,value:snowStr(sn)+" in"}); rows.push({name:"Water total",color:DASH_LINE,value:fmt2(r+sn/SNOW_PER_WATER)+" in"}); }
+      if(sn>0){ rows.push({name:"Snow (model estimate)",color:SNOWC,value:snowStr(sn)+" in"}); rows.push({name:"Water total",color:DASH_LINE,value:fmt2((dayOf(s,dt)&&dayOf(s,dt).mr)?r+sn/SNOW_PER_WATER:Math.max(r,sn/SNOW_PER_WATER))+" in"}); }
       return rows; })}),
     table:{head:["Date",...stations.flatMap(s=>[short(s)+" rain (in)",...(withSnow.includes(s)?[short(s)+" snow (in)"]:[])])],
       rows:()=>[...dates].reverse().map(dt=>[mdy(dt),...stations.flatMap(s=>[fmt2(val(s,dt)),...(withSnow.includes(s)?[snowStr(snowOf(s,dt))]:[])])])}});
@@ -700,7 +700,7 @@ function dayDetail(d,s){
 }
 /* One day's precipitation as text: gauge water plus snow turned into water, with the snow in brackets (same rule as the tile). */
 function dayPrecipText(d, unit){
-  const sn=(d.snow!=null&&d.snow>=SNOW_SHOW)?d.snow:0, w=(d.rain||0)+sn/SNOW_PER_WATER;
+  const sn=(d.snow!=null&&d.snow>=SNOW_SHOW)?d.snow:0, w=d.mr?(d.rain||0)+sn/SNOW_PER_WATER:gaugeWater(d.rain,sn).water;
   return fmt2(w)+(unit?" in":"")+(sn>0?" (snow "+snowStr(sn)+" in)":"");
 }
 function summaryTable(s,daysIn){
@@ -862,8 +862,11 @@ function snowToday(s){
 }
 const snowStr=v=>(Math.round(v*10)/10).toFixed(1);
 /* rain from the station's gauge plus snow turned into water, one number */
+/* Gauge water and the snow estimate overlap: an unheated gauge catches snow only as it melts, so the gauge already holds some of the snow. Count it once: total water is the larger of the gauge and the snow estimate turned into water, and the rain part is what the gauge holds beyond the snow water. Only for stations with a gauge. Places you look up (cvFx, or rows marked mr) have no gauge, their rain and snow are separate, so those still add. Added 2026-12-15. */
+function gaugeWater(gauge,sn){ const g=gauge||0, sw=(sn!=null&&sn>=SNOW_SHOW)?sn/SNOW_PER_WATER:0; return {water:Math.max(g,sw), rain:Math.max(0,g-sw)}; }
 function precipParts(s){
   const L=s.latest, sn=snowToday(s), rain=L.rainToday;
+  if(!s.cvFx&&!(rain==null&&sn==null)){ const g=gaugeWater(rain,sn); return {rain:rain==null?null:g.rain, snow:sn, water:g.water, showSnow:sn!=null&&sn>=SNOW_SHOW}; }
   const water=(rain==null&&sn==null)?null:(rain||0)+(sn||0)/SNOW_PER_WATER;
   return {rain, snow:sn, water, showSnow:sn!=null&&sn>=SNOW_SHOW};
 }
@@ -1112,7 +1115,7 @@ function tileInfo(s,k){
     case "wind": return [fmt0(L.wind)+" mph "+cardinal(L.dir), L.gust?"gust "+fmt0(L.gust)+" mph":""];
     case "press": return [fmt2(L.press)+" in",""];
     case "rain": { const p=precipParts(s);
-      if(p.showSnow) return [fmt2(p.water)+" in","rain "+fmt2(p.rain)+" in",null,"snow "+snowStr(p.snow)+" in"];
+      if(p.showSnow) return [fmt2(p.water)+" in","rain "+fmt2(p.rain)+" in"+((s.cvFx||!stationMelt(s)||!(p.rain>0))?"":" (may include melt)"),null,"snow "+snowStr(p.snow)+" in"];
       return [fmt2(p.water)+" in", L.rainRate?"rate "+fmt2(L.rainRate)+" in/hr":""]; }
     case "hilo": return [fmt0(L.todayHi)+"° / "+fmt0(L.todayLo)+"°","so far today",offDial(L.todayLo,L.todayHi)];
   }
@@ -1897,7 +1900,7 @@ async function cvSummary(pl,r){
     rows=rows.filter(x=>want.includes(x.date));
   }
   if(!rows.length) throw new Error("no days");
-  rows.forEach(x=>{ const p=prec[x.date]; if(p){ x.snow=p.snow; x.rain=Math.max(0,p.water-p.snow/SNOW_PER_WATER); } else { x.snow=null; x.rain=null; } });
+  rows.forEach(x=>{ const p=prec[x.date]; if(p){ x.snow=p.snow; x.rain=Math.max(0,p.water-p.snow/SNOW_PER_WATER); x.mr=true; } else { x.snow=null; x.rain=null; } });
   return {rows,modeled,precip:pj.status==="fulfilled",n:per.length};
 }
 /* ---- sky: where the sun and moon are, the moon's phase, sunrise and sunset. Standard low-precision formulas worked out from the date, time and place alone (no network). Good to well under a degree for position and a minute or two for sunrise and sunset. Angles in degrees, compass azimuth (0 north, 90 east, 180 south, 270 west). ---- */
@@ -3082,7 +3085,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.2.1. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.2.2. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar from the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/")," (NWS NEXRAD), with rainfall and precipitation type from NOAA MRMS and HRRR, and ",A("RainViewer","https://www.rainviewer.com/")," as a backup. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }

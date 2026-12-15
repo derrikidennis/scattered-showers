@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.2.2 (2026-12-15)
+
+- **Snow is no longer counted twice in the precipitation totals.** The rain gauge catches snow when it melts, so its water already includes some of the snow. The Precipitation tile, the daily summary and the chart tooltip now count that water once, using whichever is larger: the gauge or the snow estimate turned into water. During a thaw the tile says the rain figure may include melt. Places you look up still add rain and snow, since they have no gauge.
+
 ## 1.2.1 (2026-12-15)
 
 - **Melting snow no longer shows up as rain.** After a freeze, snow can sit in the rain gauge and melt later, and the gauge reads that as rain. For a day after a freeze, the banner now only shows gauge rain when radar or the nearest airport agrees that something is falling. If it does not, the note under the banner says it is probably melting snow.
