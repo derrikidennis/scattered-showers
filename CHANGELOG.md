@@ -2,6 +2,15 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.3.0 (2026-12-27)
+
+New look for the sky banner.
+
+- **Rain and snow are easier to see and look more like weather.** Softer daytime rain, reshaped snow shower clouds and flakes, blizzard, hail, wintry mix, freezing rain, fog, haze, smoke and drizzle were all redone. Night thunderstorm rain is now slanted and fading instead of straight bars.
+- **Skies and ground follow the season.** New sun, moon, clouds and night constellations. Trees and grass change through winter, spring and fall, and snow on the ground looks white by day.
+- **City and water scenery got more detail.**
+- Rain and snow over the banner no longer turn blue in the light theme.
+
 ## 1.2.4 (2026-12-15)
 
 - Fog and mist can now be reported during a thaw. The check used to switch off whenever the rain gauge read any water, which melting snow keeps doing for hours.

@@ -4,7 +4,7 @@ A homemade weather dashboard for three backyard weather stations, and for any pl
 
 **Live page: https://derrikidennis.github.io/scattered-showers/**
 
-Version 1.2.0 (2026-11-23). What changed: [CHANGELOG.md](CHANGELOG.md).
+Version 1.3.0 (2026-12-27). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ![The Scattered Showers dashboard in dark mode, showing the Fort Wayne station: a sky banner, current conditions and the 48-hour temperature line](docx/img/Scattered_Showers_Screenshot.png)
 
@@ -18,7 +18,7 @@ The stations are Acurite personal weather stations in Fort Wayne (Indiana), Elgi
 - Time ranges from Today up to everything saved, or pick your own dates
 - A station reporting health table that counts outages
 - Active National Weather Service alerts for each location, colored the way the NWS colors them
-- A sky banner at the top of each station's page: the town drawn to match the place, with sky, rain, wind, fog and snow that follow what is really happening. Rain and wind come from the station itself, sky from the nearest airport reports, and the page says so when something comes from an airport or from radar
+- A sky banner at the top of each station's page: the town drawn to match the place, with sky, rain, wind, fog, smoke and snow that follow what is really happening, a sun, moon and night constellations, and trees and grass that change with the seasons. Rain and wind come from the station itself, sky from the nearest airport reports, and the page says so when something comes from an airport or from radar
 - Current location and Custom location: type an address, city, zip code or airport code (or let the browser find you) and get the same banner, conditions, forecast and radar for that spot
 - A radar map that fits each station, with a snowfall estimate for the last 72 hours
 - Record highs and lows for every calendar day, from the long NOAA climate record
