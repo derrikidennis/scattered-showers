@@ -2,6 +2,13 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.3.1 (2026-12-29)
+
+- Banner clouds no longer jump back to where they started when the banner redraws or the page reloads with new data.
+- The station name and sky words are easier to read by day when snow is on the ground or in a blizzard.
+- White tops on far-off mountains now show only from December through March, or when snow is on the ground.
+- Rain takes a little less work to draw.
+
 ## 1.3.0 (2026-12-27)
 
 New look for the sky banner.
