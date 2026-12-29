@@ -2,6 +2,12 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.3.2 (2026-12-29)
+
+- Small towns in the sky banner are less blocky, day and night.
+- City skylines fit the size of the city better.
+- Some skyline details were redrawn.
+
 ## 1.3.1 (2026-12-29)
 
 - Banner clouds no longer jump back to where they started when the banner redraws or the page reloads with new data.
