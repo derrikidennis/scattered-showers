@@ -4,7 +4,7 @@ A homemade weather dashboard for three backyard weather stations, and for any pl
 
 **Live page: https://derrikidennis.github.io/scattered-showers/**
 
-Version 1.3.2 (2026-12-29). What changed: [CHANGELOG.md](CHANGELOG.md).
+Version 1.4.0 (2026-12-29). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ![The Scattered Showers dashboard in dark mode, showing the Fort Wayne station: a sky banner, current conditions and the 48-hour temperature line](docx/img/Scattered_Showers_Screenshot.png)
 

@@ -1207,8 +1207,9 @@ function stationAirFog(o){
   const f=cvFogOf({txt:o.txt}); if(!f) return null;
   const nm=f.tone==="smoke"?"Smoke":(f.tone==="haze"?"Haze":(f.lvl===3?"Dense fog":(f.lvl===1?"Mist":"Fog")));
   return {lvl:f.lvl,tone:f.tone,words:nm+"\nnearby ("+o.id+")"}; }
+/* The banner for a station page. Lightning needs a fresh airport report (mode "air"), judged by cvStormOf, the same rules as searched places; the station's own gust counts only while it is reporting. There is no radar adjustment here. */
 function stationSky(s,mode,o,ty){
-  const hz={wind:null,fog:null,storm:null,snowDepth:0,wet:null,terrain:s.terrain||"flat",water:s.water||null,pop:s.pop>0?s.pop:null,tower:s.landmark==="coffeepot"?"coffeepot":null};
+  const hz={wind:null,fog:null,storm:null,snowDepth:0,wet:null,terrain:s.terrain||"flat",water:s.water||null,valley:!!s.valley,pop:s.pop>0?s.pop:null,tower:s.landmark==="coffeepot"?"coffeepot":null};
   const L0=s.latest; let slant=0;
   if(statusOf(s).cls==="ok"&&L0.wind!=null){ const ws=+L0.wind||0, dr=(L0.dir==null||isNaN(+L0.dir))?null:+L0.dir; hz.wind={ws:ws,wg:Math.max(ws,+L0.gust||0),dir:dr}; if(dr!=null) slant=Math.sin(dr*Math.PI/180)*Math.min(1,ws/40)*0.9; }
   let lv=0, words="";
@@ -1226,8 +1227,9 @@ function stationSky(s,mode,o,ty){
   const fg=stationFog(s), af=(!fg&&mode==="air"&&o)?stationAirFog(o):null;
   if(fg){ hz.fog={lvl:fg.lvl,tone:"fog"}; lv=Math.max(lv,fg.lvl>=2?5:4); if(!hz.wet) words=fg.words; }
   else if(af){ hz.fog={lvl:af.lvl,tone:af.tone}; if(!hz.wet) words=af.words; }
+  if(mode==="air"&&o){ hz.storm=cvStormOf({txt:o.txt,g:statusOf(s).cls==="ok"?L0.gust:0}); if(hz.storm&&hz.storm.tier>0){ lv=Math.max(lv,4); if(!hz.wet) words="Thunderstorm"; } }   /* lightning, by the same rules as a searched place; only from a fresh airport report */
   if(mode!=="wait") s._snowFx=(hz.wet&&hz.wet.type==="snow")?hz.wet.lvl:0;   /* tells the moving-snow layer what to draw */
-  const bnr=skyBanner(s.label,words,s.lat,s.lon,Date.now(),lv,"",hz); bnr._radarSnow=radarSnow; return bnr; }
+  const bnr=skyBanner(s.label,words,s.lat,s.lon,Date.now(),lv,"",hz); bnr._radarSnow=radarSnow; bnr._storm=!!hz.storm; return bnr; }
 function stationHead(s){
   const c=card("st"); c.style.setProperty("--c",color[s.id]); c.classList.add("cvfx");   /* moving rain and wind draw over the banner, as on a custom place */
   const L=s.latest;
@@ -1247,6 +1249,7 @@ function stationHead(s){
     if(wint) skyNote.textContent+=" The precipitation picture follows that airport report (this station's rain gauge can't see snow or ice).";
     else if(stationRain(s)) skyNote.textContent+=" The rain shown comes from this station's own rain gauge.";
     else if(aw2) skyNote.textContent+=" The rain picture follows that airport report until this station's own rain gauge reads rain.";
+    if(nb._storm) skyNote.textContent+=" The lightning follows that airport report.";
     if(nb._radarSnow) skyNote.textContent+=" The snow comes from NOAA's radar precipitation-type layer at this spot, and it is cold here. Radar can miss light snow.";
     if(s._corr&&s._corr.dry&&(+L.rainRate||0)>0) skyNote.textContent+=" The rain gauge is reading a little water, but radar and the airport show nothing falling, and it was freezing here in the last day. That is probably snow melting in the gauge, so no rain is shown.";
     if(stationFog(s)) skyNote.textContent+=" The fog is worked out from this station's humidity, dew point and wind (it has no visibility sensor).";
@@ -1554,16 +1557,19 @@ function radarSection(s,ext){
 const CV_SEQ={n:0}, CV_CACHE=new Map(); let CV_JP=0;
 const US_STATES={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming",PR:"Puerto Rico"};
 const STATE_ABBR=Object.fromEntries(Object.entries(US_STATES).map(([a,n])=>[n.toLowerCase(),a]));
-/* Terrain for the sky banner: flat, rolling or mountains. One lookup of 81 ground heights (the place plus 16 directions at 5, 15, 30, 60 and 90 km) from Open-Meteo, judged by how bumpy it is nearby and how high the ground gets far away. The answer is kept per place (rounded to about a mile) so it is only asked once; if the lookup fails the banner stays flat and tries again next visit. */
-const CV_TERR_KEY="ss_terrain_v2", CV_TERR_TRIED=new Set();
+/* Terrain for the sky banner: flat, rolling or mountains. One lookup of 81 ground heights (the place plus 16 directions at 5, 15, 30, 60 and 90 km) from Open-Meteo, judged by how bumpy it is nearby and how high the ground gets far away. The answer is kept per place (rounded to about a mile) so it is only asked once; if the lookup fails the banner stays flat and tries again next visit.
+   Saved as "terrain|sea|v": the sea digits from cvWaterOf, and a trailing v only for a valley (see cvValley). Change the number in CV_TERR_KEY whenever that shape changes, so old answers are looked up again. */
+const CV_TERR_KEY="ss_terrain_v3", CV_TERR_TRIED=new Set();
 const CV_MEM=new Map(), cvHere=()=>state.station==="current";   /* on Current location, terrain and city size are kept in page memory only, never in localStorage (no trail of where the phone has been) */
 function cvTerrKey(lat,lon){ return Number(lat).toFixed(2)+","+Number(lon).toFixed(2); }
-function cvTerrCached(lat,lon){ try{ const v=cvHere()?CV_MEM.get("t"+cvTerrKey(lat,lon)):JSON.parse(localStorage.getItem(CV_TERR_KEY)||"{}")[cvTerrKey(lat,lon)]; if(!v) return null; const p=String(v).split("|"); return {t:p[0],w:p[1]||null}; }catch(e){ return null; } }
+function cvTerrCached(lat,lon){ try{ const v=cvHere()?CV_MEM.get("t"+cvTerrKey(lat,lon)):JSON.parse(localStorage.getItem(CV_TERR_KEY)||"{}")[cvTerrKey(lat,lon)]; if(!v) return null; const p=String(v).split("|"); return {t:p[0],w:p[1]||null,v:p[2]==="v"}; }catch(e){ return null; } }
 function cvTerrSave(lat,lon,v){ if(cvHere()){ CV_MEM.set("t"+cvTerrKey(lat,lon),v); return; } try{ const o=JSON.parse(localStorage.getItem(CV_TERR_KEY)||"{}"), ks=Object.keys(o); if(ks.length>=300) delete o[ks[0]]; o[cvTerrKey(lat,lon)]=v; localStorage.setItem(CV_TERR_KEY,JSON.stringify(o)); }catch(e){} }
 function cvTerrJudge(el){
   const q=(v,p)=>{ v=v.slice().sort((a,b)=>a-b); const i=(v.length-1)*p, lo=Math.floor(i), hi=Math.min(lo+1,v.length-1); return v[lo]+(v[hi]-v[lo])*(i-lo); };
   const near=el.slice(0,49), far=el.slice(49), nearRel=q(near,0.9)-q(near,0.1), farRise=Math.max.apply(null,far)-el[0];
   return (farRise>=900||nearRel>=250)?"mountains":((nearRel>=70||farRise>=250)?"rolling":"flat"); }
+/* A valley: judged "mountains" only because of high ground far away, with less than 70 m of bumpiness within 30 km (el[0..48]). That is farm country, so it can still have a grain elevator. station_terrain.py uses the same rule for stations. */
+function cvValley(el){ const v=el.slice(0,49).sort((a,b)=>a-b), q=p=>{ const i=48*p, lo=Math.floor(i); return v[lo]+(v[Math.min(lo+1,48)]-v[lo])*(i-lo); }; return cvTerrJudge(el)==="mountains"&&q(0.9)-q(0.1)<70; }
 /* Sea water in each of the 16 directions (north, then clockwise every 22.5 degrees): the nearest ring (1 = 5 km up to 5 = 90 km) where the ground height is at or below 0.5 m. A single zero reading does not count; the neighbor direction at the same distance must agree. 0 = no sea. Lakes do not show up, since the data gives a lake its surface height (Great Lakes, Great Salt Lake: a known gap). */
 function cvWaterOf(el){ const W=(r,i)=>el[1+r*16+(((i%16)+16)%16)]<=0.5; let out=""; for(let i=0;i<16;i++){ let n=0; for(let r=0;r<5;r++) if(W(r,i)&&(W(r,i-1)||W(r,i+1))){ n=r+1; break; } out+=n; } return out; }
 async function cvTerrain(lat,lon){
@@ -1572,7 +1578,7 @@ async function cvTerrain(lat,lon){
   try{ const pts=[[lat,lon]]; [5,15,30,60,90].forEach(r=>{ for(let i=0;i<16;i++){ const b=2*Math.PI*i/16; pts.push([lat+r/111.32*Math.cos(b),lon+r/(111.32*Math.cos(lat*Math.PI/180))*Math.sin(b)]); } });
     const j=await cvGet("https://api.open-meteo.com/v1/elevation?latitude="+pts.map(p=>p[0].toFixed(4)).join(",")+"&longitude="+pts.map(p=>p[1].toFixed(4)).join(",")), el=j&&j.elevation;
     if(!Array.isArray(el)||el.length!==81||el.some(v=>typeof v!=="number")) return null;
-    const r={t:cvTerrJudge(el),w:cvWaterOf(el)}; cvTerrSave(lat,lon,r.t+"|"+r.w); return r; }catch(e){ return null; } }
+    const r={t:cvTerrJudge(el),w:cvWaterOf(el),v:cvValley(el)}; cvTerrSave(lat,lon,r.t+"|"+r.w+(r.v?"|v":"")); return r; }catch(e){ return null; } }
 /* Town size for the sky banner when the lookup did not bring one (zip, airport, landmark picks). Asks Open-Meteo for the city's population by name and state, kept per city so it is asked once. Tries the city in the pick's own label first, then the city the National Weather Service names for the spot. No answer: the banner stays plain farmland. */
 const CV_POP_KEY="ss_pop_v1", CV_POP_TRIED=new Set();
 /* Town sizes baked in (US places of 5,000 people or more, Census Bureau 2025 estimates, public domain, rounded to 2 digits; made by scr/make_place_pop.py). Format ST|Name|Pop;... Checked after the caches and before any network call, so the banner knows the town size on the first draw and a failed or rate-limited Open-Meteo lookup cannot leave a town drawn as farmland. Places not in the table still use the Open-Meteo lookup. */
@@ -2003,9 +2009,12 @@ const skyCloudRGB=(lv,d)=>[255,255,255].map((v,i)=>(v-[0,5,15,38,66][lv-1])*d+([
    Rural: under 5,000 people (a barn and silo). Town: 5,000 to 49,999. City: 50,000 and up. Unknown population: plain farmland, no barn. */
 const HZ_X0=-700, HZ_X1=1400;
 const HZ_PAL={   /* [night, day] */
+  ffbase:["#0f1b34","#9fb0b8"], ffgold:["#0f1b34","#c2b59b"], ffrose:["#0f1b34","#b59f9a"], ffsage:["#0f1b34","#8fa199"], fftaupe:["#0f1b34","#a89c96"], fmbase:["#0a1426","#6b7a67"], fmbasee:["#0a1426","#667862"], fmsage:["#0a1426","#5e6e5b"], fmochre:["#0a1426","#b08b52"], fmsienna:["#0a1426","#99634b"], fmrusset:["#0a1426","#7d524a"], fmolive:["#0a1426","#536150"], fmlrus:["#0a1426","#7a5e50"], fmlolive:["#0a1426","#5e6459"],
   far:["#101d38","#a9c4c4"], hfar:["#0f1b34","#9fb9c6"], hmid:["#0a1426","#759c82"], mfar:["#141f3d","#9db3cc"], mnear:["#0b1527","#6e8d9f"], foot:["#08111f","#5f8a6a"], near:["#060c17","#5f875f"],
   snow:["#aebddf","#f1f5fc"], bark:["#0a0c10","#453b35"], leaf0:["#15120a","#c49a38"], leaf1:["#140e09","#b4682c"], leaf2:["#130a0a","#90392a"], leaf3:["#100b09","#82492a"], leaf4:["#0e0c09","#7a5f3e"], leaf5:["#0d110a","#878a40"], spr0:["#1a1a1b","#fbf1ec"], spr1:["#1a1015","#e47c9e"], spr2:["#170a13","#b43f7c"], spr3:["#0c130b","#8aad5a"], spr4:["#0e110c","#74864e"], cback:["#0e1728","#93a3b6"], cfront:["#070d18","#72849a"], ground:["#08111b","#6c9159"], lo:["#050b13","#4d7647"], road:["#0b121b","#85888c"],
   tbrick:["#1d1a24","#9e6b5c"], tsand:["#1b2536","#b8ac99"], tlime:["#202b3d","#c6c0b4"], tstuc:["#172030","#aeb4b2"], awng:["#0f1d20","#4e6e64"], awnr:["#221418","#7d4e47"], winday:["#141c2a","#5d6a75"], wtank:["#3b4c5e","#d2d8de"], wshade:["#2c3b4c","#9ea8b2"], wrim:["#6c849c","#eef1f4"], elev:["#2e3947","#c8c4ba"], elevs:["#222c39","#9a968c"], church:["#2b3542","#e2e0d9"], spire:["#1a2230","#5a626b"],
+  fwim:["#202b3c","#bab9b3"], fwimd:["#141c29","#898884"], fwli:["#2a2a31","#968f88"], fwlid:["#191b22","#726f6c"], fwst:["#353a44","#ccc9c0"], fwdome:["#1f4a48","#658f8c"], fwpg:["#111b2b","#687a8e"], fwpw:["#3e4d5e","#b8c4cf"], fwpb:["#252e3d","#bfb8a8"],
+  elbr:["#261a1c","#a85a45"], elbr2:["#2a1d1b","#bd7048"], elor:["#2d211c","#c98e52"], elrf:["#110f14","#4e4146"], elcr:["#242a36","#d8cdb4"], saus:["#4a2620","#a85a42"], sausu:["#341a16","#7d3e2d"], sausl:["#7d4636","#c07a5e"], elleg:["#2d3846","#6a7075"],
   walls0:["#0c121b","#b3a99c"], walls1:["#0a1019","#a39a8e"], walls2:["#0e1520","#bdb3a6"], twalls0:["#1b2536","#b3a99c"], twalls1:["#172030","#a39a8e"], twalls2:["#202b3d","#bdb3a6"],
   roofs0:["#06090f","#7d6a60"], roofs1:["#070b12","#6d737d"], roofs2:["#05080d","#8b6b57"], roofs3:["#05080d","#5f6670"], troof:["#0b111c","#6d737d"],
   trees0:["#07120f","#4c7a49"], trees1:["#08140f","#5a8a52"], trees2:["#061008","#3f6c40"], tank:["#0b121b","#cfd4d8"], legs:["#070c13","#6a7075"],
@@ -2014,10 +2023,10 @@ const HZ_PAL={   /* [night, day] */
   rows:["#9db4ff","#ffffff"], win:["#ffd27a","#ffd27a"], lamp:["#ffd890","#ffd890"], glow:["#ffb860","#ffb860"], beacon:["#ff6a58","#ff6a58"], beaconglow:["#ff4a3a","#ff4a3a"], farm:["#ffc860","#ffc860"], farm2:["#ffd48a","#ffd48a"], rimn:["#9db4ff","#9db4ff"]
 };
 const hzRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-const HZ_FAR=new Set(["far","hfar","hmid","mfar","mnear","foot","cback"]);
+const HZ_FAR=new Set(["far","hfar","hmid","ffbase","ffgold","ffrose","ffsage","fftaupe","fmbase","fmbasee","fmsage","fmochre","fmsienna","fmrusset","fmolive","fmlrus","fmlolive","mfar","mnear","foot","cback"]);
 /* gray (0 to 1) drains the color under cloud; haze {rgb,a} pulls the far layers toward the sky color, so under a heavy overcast the distant ridges fade out instead of staying crisp */
 /* how much of each part turns white under snow on the ground (1 = fully) */
-const HZ_SK={fields0:0.95,fields1:0.95,fields2:0.95,fields3:0.95,fields4:0.95,ground:0.9,lo:0.8,road:0.3,near:0.4,foot:0.7,hfar:0.55,far:0.5,hmid:0.65,mfar:0.5,mnear:0.6,cback:0.15,cfront:0.1,walls0:0.3,walls1:0.3,walls2:0.3,twalls0:0.3,twalls1:0.3,twalls2:0.3,roofs0:0.9,roofs1:0.9,roofs2:0.9,roofs3:0.9,troof:0.9,broof:0.9,trees0:0.3,trees1:0.3,trees2:0.3,barn:0.15,sand:0.5};
+const HZ_SK={ffbase:0.55,fmbase:0.65,fmbasee:0.65,fields0:0.95,fields1:0.95,fields2:0.95,fields3:0.95,fields4:0.95,ground:0.9,lo:0.8,road:0.3,near:0.4,foot:0.7,hfar:0.55,far:0.5,hmid:0.65,mfar:0.5,mnear:0.6,cback:0.15,cfront:0.1,walls0:0.3,walls1:0.3,walls2:0.3,twalls0:0.3,twalls1:0.3,twalls2:0.3,roofs0:0.9,roofs1:0.9,roofs2:0.9,roofs3:0.9,troof:0.9,broof:0.9,trees0:0.3,trees1:0.3,trees2:0.3,barn:0.15,sand:0.5};
 function hzCol(key,d,dim,o){ const p=hzPalOf(key), a=hzRgb(p[0]), b=hzRgb(p[1]); let v=a.map((x,i)=>x+(b[i]-x)*d);
   const G=!!(o&&o.br&&!/^(fields\d|ground|lo|road|near)$/.test(key)); if(G) dim=o.dim0; if(o&&o.dorm&&/^(fields\d|ground|lo|near)$/.test(key)){ const f=key.match(/^fields(\d)/), P={dorm:[[[128,132,90],[144,132,94],[118,124,84],[146,136,98],[132,124,86]],[114,114,80],[140,134,96],0.85],
     straw:[[[150,144,94],[166,148,100],[140,138,90],[168,154,108],[152,138,94]],[128,122,82],[156,146,98],0.85],
@@ -2172,14 +2181,49 @@ function hzDesMesa(P,cx,it,r){
     it.push(T(hzR(hzF(hx-2.4),102,4.8,10,"rr2"))); it.push(T(hzR(hzF(hx-0.4),95,0.8,7,"rr2"))); it.push(T(hzR(hzF(hx-1.4),97,2.8,0.7,"rr2"))); it.push(T(hzR(hzF(hx-0.5),104,1,2.6,"win",{k:"l",op:0.9}))); }
   const n3=hzSmooth(r,[[3,90],[1.5,40]]); it.push(hzP(hzPoly(hzProf(x=>112.5+n3(x)),150),"rr3")); }
 
+/* Fall color on the two back hills (design by Gemini): drifts of tree crowns, far hill pale and hazy, middle hill darker and warmer. cov is the share of the visible slope the drifts try to fill; mix is [color, how often]. In early fall only one or two crowns in a drift turn; the rest stay sage. */
+const HZ_FFAR={rx:0,w:[12,24],h:[5,9],br:[2,3],top:0}, HZ_FMID={w:[8,18],h:[6,12],br:[3,5],top:0.1};
+const HZ_FE={far:Object.assign({},HZ_FFAR,{cov:0.40,op:0.45,early:"ffsage",mix:[["ffgold",7],["ffrose",1]]}), mid:Object.assign({},HZ_FMID,{cov:0.65,op:1,early:"fmsage",mix:[["fmochre",5],["fmsienna",1]]}), mbase:"fmbasee"};
+const HZ_FP={far:Object.assign({},HZ_FFAR,{cov:0.40,op:0.62,mix:[["ffgold",4],["ffrose",4],["ffsage",1]]}), mid:Object.assign({},HZ_FMID,{cov:0.65,op:1,mix:[["fmochre",4],["fmsienna",4],["fmrusset",3],["fmolive",1]]}), mbase:"fmbase"};
+const HZ_FL={far:Object.assign({},HZ_FFAR,{cov:0.28,op:0.5,mix:[["fftaupe",1]]}), mid:Object.assign({},HZ_FMID,{cov:0.50,op:1,mix:[["fmlrus",3],["fmlolive",2]]}), mbase:"fmbase"};
+const HZ_FALL_STAGE={turn:HZ_FE,peak:HZ_FP,peakf:HZ_FL,late:HZ_FL};
+/* drifts clipped to one hill: q is its ridge line, front the hill in front of it (or null) */
+/* it: the drawing list. q: points along this hill's ridge. st: one stage setting (width, height and bump ranges, cov, op, color mix). seed: keeps the same drifts on every redraw. */
+function hzGroves(it,q,front,st,seed){ const r=hzRng(seed), f=hzF, at=(a,x)=>{ const i=Math.max(0,Math.min(a.length-2,Math.floor((x-HZ_X0)/2.5))), t=(x-a[i][0])/2.5; return a[i][1]+(a[i+1][1]-a[i][1])*Math.max(0,Math.min(1,t)); };
+  const low=x=>front?Math.min(116,at(front,x)):116, bag=[]; st.mix.forEach(m=>{ for(let i=0;i<m[1];i++) bag.push(m[0]); });
+  const STEP=250, gr={}, boxes=[], pick=()=>bag[Math.floor(r()*bag.length)];
+  const crown=(cx,base,w,h,slope,over)=>{ const br=Math.min(hzU(r,st.br[0],st.br[1]),h*0.45,w*0.24), n=Math.max(3,Math.min(6,Math.round((w-2*br)/(br*1.5))+1)), bumps=[];
+    for(let i=0;i<n;i++){ const edge=i===0||i===n-1, bx=-w/2+br+(w-br*2)*i/(n-1), rr=br*(edge?0.85:hzU(r,0.9,1.15)), lo=br*0.35, hi=Math.max(lo,h-rr); bumps.push([bx,rr,edge?lo:lo+(hi-lo)*(i%2?hzU(r,0.9,1):hzU(r,0.65,0.85))]); }
+    { const rg=at(q,cx); base=Math.max(base,rg+(over?-over:st.top*Math.max(0,116-rg))+h); }   /* sit low enough that the crowns are not shaved flat along the ridge */
+    const top=[], bot=[], m=Math.ceil(w/0.7);
+    for(let i=0;i<=m;i++){ const dx=-w/2+w*i/m; let up=0.4; bumps.forEach(b=>{ const u=dx-b[0]; if(Math.abs(u)<b[1]) up=Math.max(up,b[2]+Math.sqrt(b[1]*b[1]-u*u)); });
+      const px=cx+dx, ridge=at(q,px), lim=ridge+(over?-over:st.top*Math.max(0,116-ridge)), yb=base+dx*slope; top.push([px,Math.max(lim,yb-up)]); bot.push([px,Math.max(lim,yb+Math.sin(Math.PI*i/m)*1.8)]); }
+    return "M"+top.concat(bot.reverse()).map(p=>f(p[0])+" "+f(p[1])).join("L")+"z"; };
+  for(let x0=HZ_X0;x0<HZ_X1;x0+=STEP){
+    const x1=Math.min(HZ_X1,x0+STEP), cells=[]; for(let x=x0+1;x<x1;x+=2) for(let y=at(q,x)+0.7;y<low(x);y+=1.4) cells.push([x,y,false]);
+    let done=0, n=0, open=null;   /* the bare-spot list only changes when a drift is added, so keep it between failed tries */
+    while(cells.length&&done<st.cov*cells.length&&n++<300){
+      if(!open) open=cells.filter(c=>!c[2]); if(!open.length) break;
+      const c=open[Math.floor(r()*open.length)], count=3+Math.floor(r()*3), list=[]; let x=c[0];
+      const depth=c[1]-at(q,c[0]), tilt=hzU(r,-0.08,0.08);
+      for(let i=0;i<count;i++){ const w=hzU(r,st.w[0],st.w[1]), h=hzU(r,st.h[0],st.h[1]); if(i) x+=w*(1-hzU(r,0.25,0.4)); list.push([x,at(q,x)+depth+(x-c[0])*tilt+h*0.5,w,h]); }
+      const box=[list[0][0]-list[0][2]/2, list[count-1][0]+list[count-1][2]/2, Math.min(...list.map(l=>l[1]-l[3])), Math.max(...list.map(l=>l[1]))], gap=hzU(r,10,18);
+      if(boxes.some(b=>box[0]<b[1]+gap&&box[1]>b[0]-gap&&box[2]<b[3]-1&&box[3]>b[2]+1)) continue; boxes.push(box); open=null;
+      const turn=new Set(); if(st.early){ turn.add(Math.floor(r()*count)); if(r()<0.5) turn.add(Math.floor(r()*count)); }
+      const main=pick();
+      list.forEach((l,i)=>{ const slope=Math.max(-0.2,Math.min(0.2,(at(q,l[0]+10)-at(q,l[0]-10))/20)), col=st.early?(turn.has(i)?pick():st.early):(r()<0.65?main:pick());
+        gr[col]=(gr[col]||"")+crown(l[0],Math.min(l[1],low(l[0])+2),l[2],l[3],slope,r()<0.1?hzU(r,1,2)*(st.top?1:0):0);
+        cells.forEach(k=>{ if(!k[2]&&Math.abs(k[0]-l[0])<=l[2]/2&&k[1]<=l[1]&&k[1]>=l[1]-l[3]){ k[2]=true; done++; } }); }); } }
+  Object.keys(gr).forEach(k=>it.push(hzP(gr[k],k,{op:st.op}))); }
 function hzBack(terrain,cx,it){
   if(hzDK(terrain)) return hzDesBack(terrain.slice(7),cx,it);
   const r=hzRng(11);
   if(terrain==="flat"){ it.push(hzP(hzPoly(hzProf(()=>111.5,hzTreeTop(r,3,8.5,3,7,0.2)),150),"far")); }
   else if(terrain==="rolling"){
     const n1=hzSmooth(r,[[13,170],[6,71],[2.5,31]]), n2=hzSmooth(r,[[9,130],[5,58],[2,26]]);
-    it.push(hzP(hzPoly(hzProf(x=>94+n1(x),hzTreeTop(r,1.5,4.5,2.5,6,0.2)),150),"hfar"));
-    it.push(hzP(hzPoly(hzProf(x=>104+n2(x),hzTreeTop(r,2,6,3,8,0.25)),150),"hmid")); }
+    const qf=hzProf(x=>94+n1(x),hzTreeTop(r,1.5,4.5,2.5,6,0.2)), qm=hzProf(x=>104+n2(x),hzTreeTop(r,2,6,3,8,0.25)), fs=HZ_FALL_STAGE[HZ_TREE];
+    it.push(hzP(hzPoly(qf,150),fs?"ffbase":"hfar")); if(fs) hzGroves(it,qf,qm,fs.far,61);
+    it.push(hzP(hzPoly(qm,150),fs?fs.mbase:"hmid")); if(fs) hzGroves(it,qm,null,fs.mid,62); }
   else {
     const r1=hzFractal(r,1024,0.74), r2=hzFractal(r,512,0.7), d1=x=>0.55+0.45*Math.min(1,Math.abs(x-cx)/110), d2=x=>0.7+0.3*Math.min(1,Math.abs(x-cx)/110);
     const far=hzProf(x=>113-(8+58*Math.pow(r1(x),1.7))*d1(x));
@@ -2202,21 +2246,40 @@ function hzBarn(it){
   it.push({tag:"circle",a:{cx:132,cy:114.4,r:3},f:"farm2",op:0.14,k:"l"}); }
 
 /* ---- LANDMARKS in city skylines ----
-   A landmark is drawn between the back row and the front row of a city, so the front row hides its base. It stands about 1.22 times the tallest nearby building. Banner faces south, so east is on the left. A banner gets a city's landmarks when it is a city (100,000 or more) and within 15 miles of that city's center. Shapes are in banner pixels, y is up from the baseline (117). */
-const HZ_LMC={chi:{lat:41.8781,lon:-87.6298},ny:{lat:40.7128,lon:-74.0060},la:{lat:34.0522,lon:-118.2437},dal:{lat:32.7767,lon:-96.7970,r:10},sa:{lat:29.4241,lon:-98.4936},sea:{lat:47.6062,lon:-122.3321,r:6},sf:{lat:37.7749,lon:-122.4194,r:6},dc:{lat:38.8895,lon:-77.0353,r:5},stl:{lat:38.6247,lon:-90.1848,r:5},lv:{lat:36.13,lon:-115.17,r:16}};   /* r is the radius in miles, 15 unless set (San Francisco is small and Oakland is next door) */
-const HZ_ROOM={toa:{tg:68,gap:15,cap:0.55},needle:{tg:66,gap:15,cap:0.55},wtc:{tg:90,gap:14,cap:0.42},usbank:{tg:72,gap:15,cap:0.5},sears:{tg:82,gap:14,cap:0.36},hancock:{tg:71,gap:14,cap:0.43},reunion:{tg:64,gap:16,cap:0.55},transam:{tg:63,gap:15,cap:0.6},esb:{tg:80,gap:15,cap:0.64}};   /* tg: landmark height; gap: pixels each side to keep low; cap: tallest neighbor, as a share of the landmark */
-const HZ_LMS={chi:[{id:"hancock",dx:-36},{id:"sears",dx:42}],ny:[{id:"esb",dx:-44},{id:"wtc",dx:48}],la:[{id:"usbank",dx:-10}],sf:[{id:"transam",dx:26}],dal:[{id:"reunion",edge:1}],sa:[{id:"toa",edge:-1}],sea:[{id:"needle",edge:1}],dc:[{id:"capitol",dx:-92},{id:"wash",dx:0}],stl:[{id:"arch",dx:0}],lv:[{id:"strat",dx:-118},{id:"nyny",dx:-72},{id:"excal",dx:-36},{id:"eiffel",dx:-2},{id:"sphere",dx:34},{id:"roller",dx:78},{id:"luxor",dx:118}]};   /* dx is pixels from the middle of the skyline; edge (1 west/right, -1 east/left) puts it at the outer edge of the core */
+   A landmark is drawn between the back row and the front row of a city, so the front row hides its base. It stands about 1.22 times the tallest nearby building. Banner faces south, so east is on the left. A banner gets a city's landmarks when it is a city (100,000 or more) and within 15 miles of that city's center (some entries in HZ_LMC set a smaller r). Shapes are in banner pixels, y is up from the baseline (117). */
+const HZ_LMC={fw:{lat:41.0793,lon:-85.1394,r:10},chi:{lat:41.8781,lon:-87.6298},ny:{lat:40.7128,lon:-74.0060},la:{lat:34.0522,lon:-118.2437},dal:{lat:32.7767,lon:-96.7970,r:10},sa:{lat:29.4241,lon:-98.4936},sea:{lat:47.6062,lon:-122.3321,r:6},sf:{lat:37.7749,lon:-122.4194,r:6},dc:{lat:38.8895,lon:-77.0353,r:5},stl:{lat:38.6247,lon:-90.1848,r:5},lv:{lat:36.13,lon:-115.17,r:16}};   /* r is the radius in miles, 15 unless set (San Francisco is small and Oakland is next door) */
+const HZ_ROOM={fwdt:{tg:31,gap:24,cap:0.6},toa:{tg:68,gap:15,cap:0.55},needle:{tg:66,gap:15,cap:0.55},wtc:{tg:90,gap:14,cap:0.42},usbank:{tg:72,gap:15,cap:0.5},sears:{tg:82,gap:14,cap:0.36},hancock:{tg:71,gap:14,cap:0.43},reunion:{tg:64,gap:16,cap:0.55},transam:{tg:63,gap:15,cap:0.6},esb:{tg:80,gap:15,cap:0.64}};   /* tg: landmark height; gap: pixels each side to keep low; cap: tallest neighbor, as a share of the landmark. A landmark listed here uses tg instead of the 1.22 rule and is drawn in front of the skyline. In HZ_LMD, slim: true makes width shrink or grow less than height, so thin towers do not turn into slivers. */
+const HZ_LMS={fw:[{id:"fwdt",dx:4}],chi:[{id:"hancock",dx:-36},{id:"sears",dx:42}],ny:[{id:"esb",dx:-44},{id:"wtc",dx:48}],la:[{id:"usbank",dx:-10}],sf:[{id:"transam",dx:26}],dal:[{id:"reunion",edge:1}],sa:[{id:"toa",edge:-1}],sea:[{id:"needle",edge:1}],dc:[{id:"capitol",dx:-92},{id:"wash",dx:0}],stl:[{id:"arch",dx:0}],lv:[{id:"strat",dx:-118},{id:"nyny",dx:-72},{id:"excal",dx:-36},{id:"eiffel",dx:-2},{id:"sphere",dx:34},{id:"roller",dx:78},{id:"luxor",dx:118}]};   /* dx is pixels from the middle of the skyline; edge (1 west/right, -1 east/left) puts it at the outer edge of the core */
 function hzLmKey(lat,lon,pop){ if(lat==null||lon==null||!(pop>=100000)) return null; const p=Math.PI/180;
   for(const k in HZ_LMC){ const c=HZ_LMC[k], a=Math.pow(Math.sin((c.lat-lat)*p/2),2)+Math.cos(lat*p)*Math.cos(c.lat*p)*Math.pow(Math.sin((c.lon-lon)*p/2),2); if(3959*2*Math.asin(Math.sqrt(a))<=(c.r||15)) return k; }
   return null; }
-/* Kingsburg, CA has a coffee pot water tower. A station can ask for it, and so can any Current or Custom place within 3 miles of the middle of town. */
-function hzTowerFor(lat,lon){ if(lat==null||lon==null) return null; const p=Math.PI/180, c={lat:36.5138,lon:-119.5543}, a=Math.pow(Math.sin((c.lat-lat)*p/2),2)+Math.cos(lat*p)*Math.cos(c.lat*p)*Math.pow(Math.sin((c.lon-lon)*p/2),2); return 3959*2*Math.asin(Math.sqrt(a))<=3?"coffeepot":null; }
+/* Kingsburg, CA has a coffee pot water tower. A station can ask for it, and so can any Current or Custom place within 3 miles of the middle of town.
+   One other spot gets a sausage-link tower ("sausage") the same way. No station asks for that one. That tower also switches its town to brick buildings and the brick church, with no grain elevator or second church. */
+function hzTowerFor(lat,lon){ if(lat==null||lon==null) return null; if(Math.hypot((lat-30.3497)*69,(lon+97.3703)*59.7)<=3) return "sausage"; const p=Math.PI/180, c={lat:36.5138,lon:-119.5543}, a=Math.pow(Math.sin((c.lat-lat)*p/2),2)+Math.cos(lat*p)*Math.cos(c.lat*p)*Math.pow(Math.sin((c.lon-lon)*p/2),2); return 3959*2*Math.asin(Math.sqrt(a))<=3?"coffeepot":null; }
 const hzF2=v=>(Math.round(v*100)/100).toString();
 const hzLmR=(x,top,w,h)=>"M"+hzF2(x)+" "+hzF2(117-top)+"h"+hzF2(w)+"v"+hzF2(h)+"h"+hzF2(-w)+"z";
 const hzLmC=(x,hgt,r)=>"M"+hzF2(x-r)+" "+hzF2(117-hgt)+"a"+hzF2(r)+" "+hzF2(r)+" 0 1 0 "+hzF2(2*r)+" 0a"+hzF2(r)+" "+hzF2(r)+" 0 1 0 "+hzF2(-2*r)+" 0z";
 const hzLmP=pts=>"M"+pts.map(q=>hzF2(q[0])+" "+hzF2(117-q[1])).join("L")+"z";
 function hzLmWin(zones,seed){ const r=hzRng(seed); let d=""; zones.forEach(z=>{ const t=117-z[1]; for(let wx=z[0]+0.5;wx<z[0]+z[2]-1.3;wx+=2.5) for(let wy=t+0.6;wy<t+z[3]-1.4;wy+=3.1) if(r()<z[4]) d+="M"+hzF2(wx)+" "+hzF2(wy)+"h1.1v1.6h-1.1z"; }); return d; }
 const HZ_LMD={
+  fwdt:{H:62,fixed:true,slim:true,make:c=>{ const R=hzLmR, f=hzF2, Y=v=>f(117-v); let bands="", slits="", deco="", win="";
+    const im=c-24, li=c-10.5, ch=c+3, pn=c+19;
+    for(let v=5;v<57;v+=3.1) bands+=R(im+0.8,v+1.2,9.4,1.1);
+    for(let x=li+1.4;x<li+7;x+=1.7) slits+=R(x,38,0.6,35);
+    for(let x=pn+1;x<pn+8;x+=1.8) deco+=R(x,59,0.5,33);
+    let base=""; for(let v=5;v<24;v+=3.2) base+=R(pn-2,v+1.2,18,1.1);
+    let cols=""; for(let x=ch+2.4;x<ch+11.5;x+=1.9) cols+=R(x,24,0.7,8);
+    const rnd=(x0,y0,w,h,seed)=>{ const r=hzRng(seed); for(let x=x0;x<x0+w-0.9;x+=2.1) for(let y=y0;y>2;y-=3.1) if(y<h&&r()<0.24) win+="M"+f(x)+" "+Y(y)+"h0.9v1.2h-0.9z"; };
+    rnd(im+1,55,9,57,5); rnd(li+1.2,36,6,39,9); rnd(pn+0.8,57,7,59,13); rnd(pn-1,21,16,23,17); rnd(ch+0.8,13,12,15,21);
+    const items=[
+      {d:R(im,59,11,59)+R(im+3.2,62,4.6,3),f:"fwim"}, {d:R(im+8.4,59,2.6,59),f:"fwimd",op:0.45}, {d:bands,f:"fwimd",op:0.8},
+      {d:R(li,38,8.4,38)+R(li+1,43,6.4,5)+R(li+2,46.5,4.4,3.5)+R(li+3,49.5,2.4,3),f:"fwli"}, {d:slits,f:"fwlid",op:0.85}, {d:R(li+4,55.5,0.4,6),f:"fwlid"}, {d:R(li+4.4,55.5,2.6,1.7),f:"fwpg"},
+      {d:R(ch,15,14,15)+R(ch+1.6,17,10.8,2)+R(ch+3,27,8,10)+R(ch+2.4,28.2,9.2,1.2),f:"fwst"}, {d:cols,f:"fwimd",op:0.7},
+      {d:"M"+f(ch+3.2)+" "+Y(28.2)+"C"+f(ch+3.2)+" "+Y(35)+" "+f(ch+5)+" "+Y(36.5)+" "+f(ch+7)+" "+Y(36.8)+"C"+f(ch+9)+" "+Y(36.5)+" "+f(ch+10.8)+" "+Y(35)+" "+f(ch+10.8)+" "+Y(28.2)+"z",f:"fwdome"},
+      {d:R(ch+6.2,39.5,1.6,3)+R(ch+6.75,43,0.5,3.5),f:"fwst"},
+      {d:R(pn,59,9,59),f:"fwpg"}, {d:R(pn+8.6,62,4.2,62)+R(pn,59.8,9,0.9),f:"fwpw"}, {d:deco,f:"fwpw",op:0.45},
+      {d:R(pn-2,24,18,24)+R(pn-0.5,26,15,2),f:"fwpb"}, {d:base,f:"fwimd",op:0.75} ];
+    return { body:"M0 0", items:items, lit:[{d:win,f:"win",op:0.85},{d:R(ch+4,26,6,0.8),f:"lmwhite",op:0.5}], tips:[[im+5.5,117-62.5]] }; }},
   sears:{H:82,make:c=>{ const x0=c-5.4, R=hzLmR, ant=R(c-1.55,82,0.7,13.2)+R(c+0.85,82,0.7,13.2);
     return { body:R(x0,55.8,3.6,55.8)+R(x0+3.6,68.9,3.6,68.9)+R(x0+7.2,41.8,3.6,41.8)+ant,
     win:hzLmWin([[x0,55.8,3.6,54,0.4],[x0+3.6,68.9,3.6,67,0.4],[x0+7.2,31.2,3.6,29,0.4]],11),
@@ -2332,7 +2395,7 @@ const HZ_LMD={
 };
 function hzLandmarks(specs,cx,hs,span){ const out=[], fr=[], tips=[], ftips=[];   /* fr holds landmarks drawn in front of the skyline (the Arch) */
   specs.forEach(sp=>{ const d=HZ_LMD[sp.id], lx=sp.edge!=null?cx+sp.edge*0.8*(span/2):cx+sp.dx, dst=(d.front||HZ_ROOM[sp.id])?fr:out; let peak=0; hs.forEach(b=>{ if(Math.abs(b.x+b.w/2-lx)<24) peak=Math.max(peak,b.h); });
-    const tg=HZ_ROOM[sp.id]?HZ_ROOM[sp.id].tg:d.fixed?d.H:Math.min(90,Math.max(d.H,peak*1.22)), k=tg/d.H, sx=d.fixed?1:1+(k-1)*0.45, tf="translate("+lx+" 117) scale("+sx.toFixed(3)+" "+k.toFixed(3)+") translate("+(-lx)+" -117)", m=d.make(lx);
+    const tg=HZ_ROOM[sp.id]?HZ_ROOM[sp.id].tg:d.fixed?d.H:Math.min(90,Math.max(d.H,peak*1.22)), k=tg/d.H, sx=d.slim?Math.pow(k,0.65):d.fixed?1:1+(k-1)*0.45, tf="translate("+lx+" 117) scale("+sx.toFixed(3)+" "+k.toFixed(3)+") translate("+(-lx)+" -117)", m=d.make(lx);
     dst.push({tag:"path",a:{d:m.body||"M0 0",transform:tf},f:"cfront",op:1});
     if(m.body2) dst.push({tag:"path",a:{d:m.body2,transform:tf},f:"cback",op:1});
     (m.items||[]).forEach(q=>dst.push({tag:"path",a:{d:q.d,transform:tf},f:q.f||null,st:q.st,sw:q.sw,op:q.op==null?1:q.op,k:q.k}));
@@ -2350,8 +2413,8 @@ function hzLandmarks(specs,cx,hs,span){ const out=[], fr=[], tips=[], ftips=[]; 
 
 function hzCity(pop,it,lm,cs){
   let lmAt=0; const hs=[], r=hzRng(3+(cs||0)), sr=hzRng(1013+(cs||0)*7), cx=362, s=hzClamp((Math.log10(pop)-4.7)/1.8,0,1), hmax=lm==="dc"?13:(lm==="stl"?26:(lm==="lv"?16:32+30*s)), span=lm==="dc"?400:120+250*s, win=[];   /* Washington is low and wide (height limit), so it gets its own size */
-  /* Mid-size and small cities: a low town with a few real towers (two under about 150,000 people). Cities with their own landmarks, and very big ones, are left as they were. */
-  const K=hzClamp(s/0.79,0,1), low=!lm&&K<0.9, damp=low?0.25+0.75*K*K:1, T=!low?[]:(pop<150000?[[-18,0.85],[20,0.72]]:[[-20,1],[24,0.86],[2,0.66]]);
+  /* Mid-size and small cities: a low town with a few real towers (two under about 150,000 people). Cities with their own landmarks, and very big ones, are left as they were. The exception is "fw", whose one tower is small: it stays a low town and gets no extra generic towers. */
+  const K=hzClamp(s/0.79,0,1), low=(!lm||lm==="fw")&&K<0.9, damp=low?0.25+0.75*K*K:1, T=(!low||lm==="fw")?[]:(pop<150000?[[-18,0.85],[20,0.72]]:[[-20,1],[24,0.86],[2,0.66]]);
   it.push({tag:"ellipse",a:{cx:cx,cy:114,rx:hzF(span*0.6),ry:hzF(10+14*s)},f:"glow",op:0.11,k:"l",blur:1});
   const room=((lm&&HZ_LMS[lm])||[]).filter(q=>HZ_ROOM[q.id]).map(q=>Object.assign({x:q.edge!=null?cx+q.edge*0.8*(span/2):cx+q.dx},HZ_ROOM[q.id]));
   const roomH=(x,w,h)=>room.reduce((m,q)=>x+w>q.x-q.gap&&x<q.x+q.gap?Math.min(m,q.tg*q.cap):m,h);
@@ -2410,6 +2473,7 @@ function hzChurch(it,x,sc){ const f=v=>hzF(v), X=v=>x+v*sc, Y=v=>117-v*sc;
   it.push(hzP("M"+f(X(2.8))+" "+f(Y(27))+"V"+f(Y(30))+"M"+f(X(1.8))+" "+f(Y(29))+"H"+f(X(3.8)),null,{st:"spire",sw:0.6}));
   it.push(hzR(f(X(1.9)),f(Y(16)),f(1.8*sc),f(2.6*sc),"spire")); it.push(hzR(f(X(2)),f(Y(15.8)),f(1.6*sc),f(2.3*sc),"win",{op:0.55,k:"l"}));
   let d=""; [6.4,9,11.6].forEach(v=>d+="M"+f(X(v))+" "+f(Y(5.5))+"h"+f(1.1*sc)+"v"+f(2.8*sc)+"h-"+f(1.1*sc)+"z"); it.push(hzP(d,"winday",{op:0.8})); it.push(hzP(d,"win",{op:0.5,k:"l"})); }
+/* Grain elevator. Farm country only: hzGeo decides (elev) and leaves it out in mountains (unless a valley) and wherever the sea is drawn. Lakes are not detected. */
 function hzElevator(it,x){ const f=v=>hzF(v);
   [0,5.2,10.4].forEach(dx=>{ it.push(hzP("M"+f(x+dx)+" 117V94Q"+f(x+dx+2.5)+" 91.8 "+f(x+dx+5)+" 94V117z","elev")); it.push(hzR(f(x+dx+3.5),94,1.5,23,"elevs")); });
   it.push(hzR(f(x+3.4),86.5,8.6,6.6,"elev")); it.push(hzP("M"+f(x+2.8)+" 86.8L"+f(x+7.7)+" 83.6L"+f(x+12.6)+" 86.8z","elevs"));
@@ -2428,13 +2492,27 @@ function hzPoles(it,from,to,base){ const f=v=>hzF(v); let pl="", wi="", fe="M"+f
   for(let x=from;x<=to;x+=26){ pl+="M"+f(x)+" "+f(base)+"V"+f(base-11)+"M"+f(x-1.8)+" "+f(base-10)+"H"+f(x+1.8); if(x+26<=to) wi+="M"+f(x)+" "+f(base-10)+"Q"+f(x+13)+" "+f(base-7.8)+" "+f(x+26)+" "+f(base-10); }
   for(let x=from;x<=to;x+=5.2) fe+="M"+f(x)+" "+f(base)+"v-2.4";
   it.push(hzP(pl,null,{st:"bark",sw:0.7,op:0.85})); it.push(hzP(wi,null,{st:"bark",sw:0.3,op:0.6})); it.push(hzP(fe,null,{st:"bark",sw:0.4,op:0.55})); }
-function hzTown(it,tower,dk,pop){
+/* a yellow-orange brick church with a pointed corner turret */
+function hzBrickChurch(it,x){ const f=v=>hzF(v), P=(d,k,o)=>it.push(hzP(d,k,o));
+  it.push(hzR(f(x+6),107,13,10,"elor")); P("M"+f(x+5)+" 107.2L"+f(x+12.5)+" 97L"+f(x+20)+" 107.2z","elrf"); P("M"+f(x+8.6)+" 107L"+f(x+12.5)+" 101.5L"+f(x+16.4)+" 107z","elor");
+  it.push(hzR(f(x),102,6.6,15,"elor")); P("M"+f(x-0.6)+" 102.2L"+f(x+3.3)+" 90.5L"+f(x+7.2)+" 102.2z","elrf"); P("M"+f(x+3.3)+" 90.5V88",null,{st:"elrf",sw:0.6});
+  const w="M"+f(x+11.2)+" 113.5v-4.6a1.3 1.3 0 0 1 2.6 0v4.6zM"+f(x+2.3)+" 109.5v-4a1 1 0 0 1 2 0v4z"; P(w,"winday",{op:0.85}); P(w,"win",{op:0.55,k:"l"}); }
+/* The sausage water tower: two fat links tied off at each end, on a steel frame */
+function hzSausageTower(it,x){ const f=v=>hzF(v);
+  it.push(hzP("M"+f(x-10)+" 117L"+f(x-8)+" 100M"+f(x+10)+" 117L"+f(x+8)+" 100M"+f(x)+" 117V100M"+f(x-9)+" 109L"+f(x+9)+" 109",null,{st:"elleg",sw:0.9}));
+  [-1,1].forEach(m=>{ const X=v=>f(x+m*v);   /* one link each side, mirrored */
+    it.push(hzP("M"+X(2.2)+" 92.6C"+X(6)+" 90.6 "+X(11.5)+" 91.4 "+X(14)+" 95.4C"+X(16)+" 99 "+X(12.6)+" 102.2 "+X(10.2)+" 99.6C"+X(8.6)+" 98 "+X(6)+" 97.6 "+X(3.2)+" 98.8C"+X(0.2)+" 99.8 "+X(-0.6)+" 94.2 "+X(2.2)+" 92.6z","saus"));
+    it.push(hzP("M"+X(14.6)+" 98.4C"+X(14)+" 101.6 "+X(11.6)+" 101.4 "+X(10.2)+" 99.6C"+X(8.6)+" 98 "+X(6)+" 97.6 "+X(3.2)+" 98.8C"+X(1.6)+" 99.3 "+X(0.8)+" 98.2 "+X(0.8)+" 96.8C"+X(4)+" 97.4 "+X(9)+" 95.6 "+X(14.6)+" 98.4z","sausu"));
+    it.push(hzP("M"+X(3.4)+" 93.8Q"+X(8.6)+" 92.2 "+X(12.4)+" 95.6",null,{st:"sausl",sw:1}));
+    it.push(hzP("M"+X(14)+" 99.4L"+X(16)+" 101.2M"+X(14.4)+" 99L"+X(16.4)+" 99.4",null,{st:"saus",sw:0.7})); });
+  it.push(hzP("M"+f(x-1.6)+" 95.8H"+f(x+1.6),null,{st:"saus",sw:1.2})); }
+function hzTown(it,tower,dk,pop,elev){
   if(dk){ hzTownDesert(it,dk); return; }
   const r=hzRng(8), cx=320, win=[];
   it.push({tag:"ellipse",a:{cx:cx+10,cy:113,rx:85,ry:13},f:"glow",op:0.16,k:"l",blur:1});
-  const big=(pop||0)>=12000, half=big?46:34, day=[], trim=[], cols=["tbrick","tsand","tlime","tstuc"]; let last=-1, n=0;
+  const eg=tower==="sausage", big=(pop||0)>=12000, half=big?46:34, day=[], trim=[], cols=eg?["elbr","elbr2","elcr","elbr"]:["tbrick","tsand","tlime","tstuc"]; let last=-1, n=0;
   for(let x=cx-half;x<cx+half-7;){ const court=big&&n===3, w=court?17:hzU(r,8,13), h=court?17:hzU(r,8,big?15:13); let c=Math.floor(r()*4); if(c===last) c=(c+1)%4; last=c;
-    const wall=court?"tlime":cols[c];
+    const wall=court?(eg?"elbr":"tlime"):cols[c];
     it.push(hzR(hzF(x),hzF(117-h),hzF(w),hzF(h),wall));
     it.push(hzR(hzF(x-0.5),hzF(117-h-1.1),hzF(w+1),1.3,"troof"));
     if(court){ it.push(hzR(hzF(x+w/2-3),hzF(117-h-6),6,5,wall)); it.push(hzP("M"+hzF(x+w/2-3.6)+" "+hzF(117-h-5.8)+"Q"+hzF(x+w/2)+" "+hzF(117-h-12.5)+" "+hzF(x+w/2+3.6)+" "+hzF(117-h-5.8)+"z","spire")); }
@@ -2444,8 +2522,7 @@ function hzTown(it,tower,dk,pop){
     if(r()<0.6) trim.push(hzR(hzF(x+0.6),111.2,hzF(w-1.2),1.4,r()<0.5?"awng":"awnr"));
     x+=w+hzU(r,0,0.6); n++; }
   it.push(hzP(day.join(""),"winday",{op:0.7})); trim.forEach(t=>it.push(t));
-  hzChurch(it,cx+half+7,1); hzElevator(it,cx+half+30);
-  if(big) hzChurch(it,cx-half-19,0.72);
+  if(eg) hzBrickChurch(it,cx+half+9); else { hzChurch(it,cx+half+7,1); if(elev) hzElevator(it,cx+half+30); if(big) hzChurch(it,cx-half-19,0.72); }
   const wx=cx-(big?86:74);
   let by=95.4;   /* beacon height */
   if(tower==="coffeepot"){   /* Kingsburg's water tower is a giant coffee pot: white body, rose lid with a black knob, black handle on the left, spout on the right, a flower on the front */
@@ -2460,6 +2537,7 @@ function hzTown(it,tower,dk,pop){
     it.push({tag:"circle",a:{cx:wx,cy:100.3,r:1.2},f:"potlid",op:1});
     it.push(hzP("M"+hzF(wx-3.6)+" 103.4Q"+hzF(wx-1.6)+" 103.8 "+hzF(wx)+" 101.6M"+hzF(wx+3.6)+" 103.4Q"+hzF(wx+1.6)+" 103.8 "+hzF(wx)+" 101.6",null,{st:"potleaf",sw:0.9}));
     by=90.2; }
+  else if(tower==="sausage"){ hzSausageTower(it,wx); by=90; }
   else {
     it.push(hzP("M"+hzF(wx-7)+" 117L"+hzF(wx-4.5)+" 101M"+hzF(wx+7)+" 117L"+hzF(wx+4.5)+" 101M"+hzF(wx-2.4)+" 117L"+hzF(wx-1.6)+" 101M"+hzF(wx+2.4)+" 117L"+hzF(wx+1.6)+" 101M"+hzF(wx-5.9)+" 110L"+hzF(wx+5.9)+" 110",null,{st:"legs",sw:0.8}));
     it.push({tag:"ellipse",a:{cx:wx,cy:97,rx:8,ry:5.4},f:"wtank",op:1});
@@ -2549,12 +2627,13 @@ function hzTreeShape(G,it,bare,col,x,base,rr,cy){
   const k=11, ty=base-rr*1.15, ry=rr*(1+u()*0.3); let p="";
   for(let j=0;j<k;j++){ const a=j/k*6.283, m=0.68+u()*0.45; p+=(j?"L":"M")+f(cx+Math.cos(a)*rr*m*0.95)+" "+f(ty+Math.sin(a)*ry*m); }
   G(col,p+"z"); G(col,"M"+f(cx-rr*0.11)+" "+f(base)+"h"+f(rr*0.22)+"v-"+f(rr*0.7)+"h-"+f(rr*0.22)+"z"); }
-function hzGeo(terrain,pop,cx,wr,tower,lm,cs){
-  const ti=hzTier(pop), key=(cs||0)+"|"+HZ_TREE+"|"+(tower||"")+(lm||"")+"|"+terrain+"|"+ti+"|"+(ti==="city"||ti==="town"?Math.round(Math.log10(pop)*10):0)+"|"+(terrain==="mountains"?Math.round(cx/25):0)+"|"+(wr||[]).map(r=>Math.round(r.l)+"-"+Math.round(r.r)+":"+r.shape.bot.filter((p,i)=>i%6===0).map(p=>Math.round(p[1])).join(".")).join(",");
+function hzGeo(terrain,pop,cx,wr,tower,lm,cs,valley){
+  const elev=(terrain!=="mountains"||!!valley)&&!(wr&&wr.length);   /* grain elevator: farm country only, never in the mountains or by the sea */
+  const ti=hzTier(pop), key=(cs||0)+"|"+HZ_TREE+"|"+(tower||"")+(lm||"")+(valley?"v":"")+"|"+terrain+"|"+ti+"|"+(ti==="city"||ti==="town"?Math.round(Math.log10(pop)*10):0)+"|"+(terrain==="mountains"?Math.round(cx/25):0)+"|"+(wr||[]).map(r=>Math.round(r.l)+"-"+Math.round(r.r)+":"+r.shape.bot.filter((p,i)=>i%6===0).map(p=>Math.round(p[1])).join(".")).join(",");
   let g=HZ_CACHE.get(key); if(g) return g;
   const it=[]; hzBack(terrain,cx,it); it.nb=it.length;
-  if(ti==="rural"){ if(!hzDK(terrain)){ hzBarn(it); if(terrain!=="mountains"&&!(wr&&wr.length)) hzElevator(it,262); hzChurch(it,372,0.9); } }
-  else if(ti==="town") hzTown(it,tower,hzDK(terrain),pop);
+  if(ti==="rural"){ if(!hzDK(terrain)){ hzBarn(it); if(elev) hzElevator(it,262); hzChurch(it,372,0.9); } }
+  else if(ti==="town") hzTown(it,tower,hzDK(terrain),pop,elev);
   else if(ti==="city") hzCity(pop,it,lm,cs);
   if(ti==="town"||ti==="city") hzSprawl(pop,ti,it,wr,hzDK(terrain)); if(ti==="town"&&!hzDK(terrain)&&!(wr&&wr.length)) hzPoles(it,96,226,124); if(ti==="town"||ti==="city"){} else { hzFront(terrain,it); if(ti==="rural"&&!hzDK(terrain)){ hzHamlet(it,wr); if(!(wr&&wr.length)) hzPoles(it,430,482,121); } }
   if(HZ_CACHE.size>=8) HZ_CACHE.clear();
@@ -2620,7 +2699,7 @@ function skyHorizon(svg,mk,uid,W,o){
   [[0,0],[pk-0.11,0],[pk,rpk],[pk+0.11,0],[1,0]].forEach(s=>mk(rg,"stop",{offset:hzF(s[0]*100)/100,"stop-color":rcol,"stop-opacity":s[1]}));
   const zg=mk(df,"linearGradient",{id:uid+"fz",x1:0,y1:0,x2:0,y2:1}), zc=d>0.5?"rgb(255,246,220)":"rgb(90,111,166)", zo=0.22+0.1*d;
   mk(zg,"stop",{offset:0,"stop-color":zc,"stop-opacity":zo}); mk(zg,"stop",{offset:1,"stop-color":zc,"stop-opacity":0});
-  const wr=hzRuns(o), pad=hzPad(o.pop,o.lm); wr.forEach(r=>{ if(o.br&&!r.el&&!r.er){ r.bay=true; r.l=Math.max(HZ_X0,r.l-120); r.r=Math.min(HZ_X1,r.r+120); } r.shape=hzShape(r,pad); }); const geo=hzGeo(o.terrain,o.pop,o.cx,wr,o.tower,o.lm,o.cs);
+  const wr=hzRuns(o), pad=hzPad(o.pop,o.lm); wr.forEach(r=>{ if(o.br&&!r.el&&!r.er){ r.bay=true; r.l=Math.max(HZ_X0,r.l-120); r.r=Math.min(HZ_X1,r.r+120); } r.shape=hzShape(r,pad); }); const geo=hzGeo(o.terrain,o.pop,o.cx,wr,o.tower,o.lm,o.cs,o.valley);
   const cr=wr.filter(r=>r.pts.some(p=>p.n<=3)); let bmk=null, gcl=null;
   if(cr.length){ const bm=mk(df,"mask",{id:uid+"bm",maskUnits:"userSpaceOnUse",x:HZ_X0,y:0,width:HZ_X1-HZ_X0,height:150});
     mk(bm,"rect",{x:HZ_X0,y:0,width:HZ_X1-HZ_X0,height:150,fill:"#fff"});
@@ -2762,14 +2841,15 @@ function skyFog(svg,mk,uid,W,H,o){
   for(let i=0;i<nb;i++){ const dx=([70,46,26][lv-1]*(0.6+rn()*0.8)*f).toFixed(0), dur=(36+rn()*34+lv*6).toFixed(1);
     mk(wg,"ellipse",{class:"skfd",style:"--dx:"+dx+"px;--fd:"+dur+"s;animation-delay:-"+(rn()*dur).toFixed(1)+"s",cx:(rn()*W).toFixed(1),cy:(98+rn()*40).toFixed(1),rx:((60+rn()*90)*f).toFixed(1),ry:(5+rn()*8).toFixed(1),fill:"rgb("+col+")",opacity:(pk*0.45).toFixed(2)}); } }
 let SKYB_N=0;
-/* Lightning flashes: a soft glow at a random spot in the sky, never a strobe. st.tier 0 = distant and dull and rare, 1 = thunderstorm, 2 = heavy. Only while Effects are on and the page is visible; stops by itself when the banner leaves the page. Dimmer by day. */
+/* Lightning flashes: a soft glow at a random spot in the sky, never a strobe. st.tier 0 = distant and dull and rare, 1 = thunderstorm, 2 = heavy. Only while Effects are on and the page is visible; stops by itself when the banner leaves the page. Dimmer by day.
+   Safety: a flash is one bright pulse and one of about half its strength over 0.65 to 0.85 s, and flashes are at least 1.5 s apart, to stay under the three-flashes-a-second limit. Keep it that way if you change the numbers. */
 function skyFlash(wrap,st,dd){
   const f=el("div","skflash"); wrap.appendChild(f);
   const T=[{a:0.3,lo:14,hi:42},{a:0.55,lo:4,hi:13},{a:0.8,lo:2.2,hi:7}][st.tier]||{a:0.3,lo:14,hi:42}, k=0.62+0.38*(1-dd); let last=0;
   const fire=(px)=>{ if(!FX_ON||document.hidden||Date.now()-last<1500) return false; last=Date.now();
     const x=px==null?8+Math.random()*84:px, y=12+Math.random()*40, A=(T.a*(0.7+Math.random()*0.5)*k*(px==null?1:1.25)).toFixed(3);
     f.style.background="radial-gradient(ellipse 48% 75% at "+x.toFixed(0)+"% "+y.toFixed(0)+"%, rgba(228,236,255,"+A+") 0%, rgba(196,210,255,"+(A*0.38).toFixed(3)+") 45%, rgba(196,210,255,0) 78%)";
-    f.animate([{opacity:0},{opacity:1,offset:0.14},{opacity:0.3,offset:0.36},{opacity:0.85,offset:0.52},{opacity:0}],{duration:420+Math.random()*260,easing:"ease-out"}); return true; };
+    f.animate([{opacity:0},{opacity:1,offset:0.14},{opacity:0.15,offset:0.36},{opacity:0.48,offset:0.52},{opacity:0}],{duration:650+Math.random()*200,easing:"ease-out"}); return true; };
   /* Bolt (heavy tier only, rare): small, far away, a thin blurred channel that fades out before it reaches the ground, with a short branch. Always paired with a flash behind it. */
   const bolt=()=>{ const w=wrap.clientWidth||680, px=12+Math.random()*76, x0=w*px/100, NS="http://www.w3.org/2000/svg"; if(!fire(px)) return;
     const sv=document.createElementNS(NS,"svg"); sv.setAttribute("class","skbolt"); sv.setAttribute("viewBox","0 0 "+w+" 150"); sv.setAttribute("preserveAspectRatio","none"); sv.setAttribute("aria-hidden","true");
@@ -2996,7 +3076,7 @@ function skyBanner(name,words,lat,lon,ms,lv,tag,hz){ hz=Object.assign({ground:"b
         rim=lv>=5?0:(sa>-2?Math.max(0,1-Math.max(0,sa)/30)*(lv>=4?0.4:1):(mAlt?(0.3+0.7*q.moon.lit)*Math.max(0,1-q.moon.alt/30)*(lv>=4?0.4:1):0));
       const wsp=(hz&&hz.water)?hz.water.split("").map((c,i)=>({n:+c,i:i})).filter(a=>a.i>=4&&a.i<=12&&a.n>0).map(a=>({i:a.i,n:a.n,x:X(a.i*22.5)-(W-680)/2})):[],
         glit=sa>-2?(lv>=5?null:{x:bx-(W-680)/2,col:sunFill,a:Math.max(0,1-Math.max(0,sa)/35)*0.7*(lv>=4?0.2:(lv===3?0.6:1))}):(mAlt&&lv<5?{x:bx-(W-680)/2,col:"rgb(235,235,215)",a:0.5*q.moon.lit*(lv>=4?0.15:1)}:null);
-      skyHorizon(svg,mk,uid,W,{cap:hzCapTime(ms,lat),br:!!(hz&&hz.ground==="bright"),seas:hzSeason(ms,lat,lon),fogn:(hz&&hz.fog&&hz.fog.tone==="fog")?hz.fog.lvl:0,wetn:(hz&&hz.wet&&hz.wet.type!=="snow")?hz.wet.lvl:0,wetice:!!(hz&&hz.wet&&hz.wet.type==="ice"),sway:wnL?{l:-wnX*[0,3,8,14][wnL],a:[0,1.5,4,7][wnL],p:[0,4,2.8,1.9][wnL]}:null,water:wsp,half:W*0.0525,glit:glit,hrgb:skyRGB(hcol),terrain:hzDesFor(lat,lon)||(hz&&hz.terrain)||"flat",pop:hz?hz.pop:null,tower:(hz&&hz.tower)||hzTowerFor(lat,lon),lm:hzLmKey(lat,lon,hz?hz.pop:null),cs:Math.abs(Math.round((lat||0)*10)*131+Math.round((lon||0)*10)*17)%9973,d:d,lv:lv,tw:(sa>-6&&sa<12)?tw*(lv?[1,1,0.9,0.5,0.25][lv-1]:1):0,sky:skyRGB(lv?skyGray(skyC,lv,d):skyC),cx:bx-(W-680)/2,rim:rim,snowD:(hz&&hz.snowDepth)||0}); rq.forEach(c=>rqD(c.cw,c.x0,c.y,c.v,c.op,a=>{ const wl=c.wl; if(c.sn){ const P=15, dur=[1.9,1.6,1.3,1.0][wl-1], mx2=(p,q)=>p.map((v,i)=>Math.round(v+(q[i]-v)*d)).join(","), hc2=mx2([70,80,110],[205,212,226]), fl=mx2([190,204,236],[255,255,255]), A2=[0.7,0.9,1.1,1.3][wl-1], df3=mk(a,"defs",{}), gr3=mk(df3,"linearGradient",{id:c.sid,x1:0,y1:0,x2:0,y2:1}), wT3=c.tw2*0.9, wB3=c.tw2*1.6;
+      skyHorizon(svg,mk,uid,W,{cap:hzCapTime(ms,lat),br:!!(hz&&hz.ground==="bright"),seas:hzSeason(ms,lat,lon),fogn:(hz&&hz.fog&&hz.fog.tone==="fog")?hz.fog.lvl:0,wetn:(hz&&hz.wet&&hz.wet.type!=="snow")?hz.wet.lvl:0,wetice:!!(hz&&hz.wet&&hz.wet.type==="ice"),sway:wnL?{l:-wnX*[0,3,8,14][wnL],a:[0,1.5,4,7][wnL],p:[0,4,2.8,1.9][wnL]}:null,water:wsp,half:W*0.0525,glit:glit,hrgb:skyRGB(hcol),terrain:hzDesFor(lat,lon)||(hz&&hz.terrain)||"flat",pop:hz?hz.pop:null,valley:!!(hz&&hz.valley),tower:(hz&&hz.tower)||hzTowerFor(lat,lon),lm:hzLmKey(lat,lon,hz?hz.pop:null),cs:Math.abs(Math.round((lat||0)*10)*131+Math.round((lon||0)*10)*17)%9973,d:d,lv:lv,tw:(sa>-6&&sa<12)?tw*(lv?[1,1,0.9,0.5,0.25][lv-1]:1):0,sky:skyRGB(lv?skyGray(skyC,lv,d):skyC),cx:bx-(W-680)/2,rim:rim,snowD:(hz&&hz.snowDepth)||0}); rq.forEach(c=>rqD(c.cw,c.x0,c.y,c.v,c.op,a=>{ const wl=c.wl; if(c.sn){ const P=15, dur=[1.9,1.6,1.3,1.0][wl-1], mx2=(p,q)=>p.map((v,i)=>Math.round(v+(q[i]-v)*d)).join(","), hc2=mx2([70,80,110],[205,212,226]), fl=mx2([190,204,236],[255,255,255]), A2=[0.7,0.9,1.1,1.3][wl-1], df3=mk(a,"defs",{}), gr3=mk(df3,"linearGradient",{id:c.sid,x1:0,y1:0,x2:0,y2:1}), wT3=c.tw2*0.9, wB3=c.tw2*1.6;
           [[0,0.42*A2],[0.4,0.26*A2],[1,0.2*A2]].forEach(st=>mk(gr3,"stop",{offset:st[0],"stop-color":"rgb("+hc2+")","stop-opacity":st[1]}));
           const FE=hz.flakes==="feather"||hz.flakes==="bright", fid=c.sid+"fe"; if(FE){ const ff=mk(df3,"filter",{id:fid,x:"-60%",y:"-20%",width:"220%",height:"140%"}); mk(ff,"feGaussianBlur",{stdDeviation:6}); } const gg3=mk(a,"g",{filter:"url(#"+(FE?fid:uid+"nb")+")"}); (FE?[[1.3,0.34],[0.9,0.34],[0.5,0.4]]:[[1,1]]).forEach(z=>mk(gg3,"path",{d:"M"+(-wT3*z[0]/2)+" "+(c.y0+4)+"L"+(wT3*z[0]/2)+" "+(c.y0+4)+"L"+(wB3*z[0]/2-c.sk)+" "+c.y1+"L"+(-wB3*z[0]/2-c.sk)+" "+c.y1+"Z",fill:"url(#"+c.sid+")",opacity:z[1]}));
           if(hz.flakes==="loose"||hz.flakes==="feather"||hz.flakes==="bright"){ let hs=Math.floor(c.x0*97+c.cw*13)%2147483646+1; const hr=()=>{ hs=(hs*48271)%2147483647; return hs/2147483647; }; c.gs.forEach(q=>q.forEach(sg=>{ const m=sg.slice(1).split(/[L ]/).map(Number), x1=m[0], y1=m[1], x2=m[2], y2=m[3]; let dd="M"+x1+" "+y1; for(let j=1;j<=5;j++){ const t=j/5; dd+="L"+(x1+(x2-x1)*t+(j<5?(hr()-0.5)*9:0)).toFixed(1)+" "+(y1+(y2-y1)*t).toFixed(1); } const g=[0,1,2,3].map(()=>6+hr()*26), sum=g.reduce((u,v)=>u+v,0)+0.4, du=dur*sum/P*(0.8+hr()*0.55); const BR=hz.flakes==="bright"&&d>0.5&&wl<=2, sw=1+hr()*hr()*2+(BR?0.5:0), dl=(hr()*du).toFixed(2), op0=0.45+hr()*0.55, put=(col,w,o)=>mk(a,"path",{class:"skfall",d:dd,fill:"none",stroke:col,"stroke-width":w.toFixed(2),"stroke-linecap":"round","stroke-dasharray":g.map(v=>"0.1 "+v.toFixed(1)).join(" "),style:"animation-duration:"+du.toFixed(2)+"s;animation-delay:-"+dl+"s;--fp:"+sum.toFixed(1),opacity:o.toFixed(2)}); if(BR) put("rgb(62,84,118)",sw+0.3,0.4*d).setAttribute("transform","translate(0.3,1)"); put("rgb("+fl+")",sw,BR?0.8+(op0-0.45)*0.36:op0); })); return; }
@@ -3127,7 +3207,7 @@ function customView(){
     const hi=hist&&hist.hi!==null?Math.max(hist.hi,r.t):null, lo=hist&&hist.lo!==null?Math.min(hist.lo,r.t):null;
     const cs={id:"__cv",tz,label:curPl.title,snowIn:pr?pr.snow:null,cvFx:cvFxFor(r),latest:{temp:r.t,feels:cvFeels(r.t,r.w,r.rh),hum:r.rh,wind:r.w,dir:r.dir,gust:(r.g!==null&&r.g!==undefined&&Math.round(r.g)>Math.round(r.w))?r.g:null,press:r.pr,todayHi:hi,todayLo:lo,rainToday:pr?pr.rain:null}};
     const L=cs.latest, c=card("st"); c.style.setProperty("--c","var(--mute)"); c.classList.add("cvfx");
-    let tc0=cvTerrCached(curPl.lat,curPl.lon), hz={wind:cvWindFx(r),fog:cvFogOf(r),storm:cvStormOf(r),snowDepth:(pr&&typeof pr.depth==="number")?pr.depth:0,wet:cvWetFx(r),terrain:tc0?tc0.t:"flat",water:tc0?tc0.w:null,pop:curPl.pop>0?curPl.pop:cvPopCached(curPl)}, wet=cvWetOf(r), lv0=r.sky?r.sky.lv:skyLevelWords(r.txt), bn=skyBanner(curPl.title,((r.txt||"")+(r.txtSrc==="forecast"?" (forecast)":"")).slice(0,48),curPl.lat,curPl.lon,Date.now(),wet?Math.max(lv0||0,wet.min):lv0,r.sky&&r.sky.src==="model"?"modeled":"",hz);
+    let tc0=cvTerrCached(curPl.lat,curPl.lon), hz={wind:cvWindFx(r),fog:cvFogOf(r),storm:cvStormOf(r),snowDepth:(pr&&typeof pr.depth==="number")?pr.depth:0,wet:cvWetFx(r),terrain:tc0?tc0.t:"flat",water:tc0?tc0.w:null,valley:!!(tc0&&tc0.v),pop:curPl.pop>0?curPl.pop:cvPopCached(curPl)}, wet=cvWetOf(r), lv0=r.sky?r.sky.lv:skyLevelWords(r.txt), bn=skyBanner(curPl.title,((r.txt||"")+(r.txtSrc==="forecast"?" (forecast)":"")).slice(0,48),curPl.lat,curPl.lon,Date.now(),wet?Math.max(lv0||0,wet.min):lv0,r.sky&&r.sky.src==="model"?"modeled":"",hz);
     c.appendChild(bn);
     /* Radar snow, same rule as a station: nothing falling is reported here, it is 34F or colder, and NOAA's precipitation-type layer reads snow at this spot. Drawn after the banner is already up, so nothing waits on it. */
     if(!hz.wet&&r.t!=null&&r.t<=34){ const latS=curPl.lat, lonS=curPl.lon;
@@ -3144,7 +3224,7 @@ function customView(){
         if(s0&&s0.tier>0){ const hi=Math.max(rd.mm,rd.max*0.6), nt=(hi>=10&&s0.tier===1)?2:((hi<1&&s0.tier===2)?1:s0.tier); if(nt!==s0.tier){ s0.tier=nt; ch=true; } }
         if(ch) bn._fill(bn._w); }); }
     if(!(hz.pop>0)) cvPopFor(curPl).then(p=>{ if(p&&p!==hz.pop){ hz.pop=p; if(bn._w&&bn.isConnected) bn._fill(bn._w); } });
-    cvTerrain(curPl.lat,curPl.lon).then(t=>{ if(t&&(t.t!==hz.terrain||t.w!==hz.water)){ hz.terrain=t.t; hz.water=t.w; if(bn._w&&bn.isConnected) bn._fill(bn._w); } });
+    cvTerrain(curPl.lat,curPl.lon).then(t=>{ if(t&&(t.t!==hz.terrain||t.w!==hz.water||t.v!==hz.valley)){ hz.terrain=t.t; hz.water=t.w; hz.valley=t.v; if(bn._w&&bn.isConnected) bn._fill(bn._w); } });
     const row=el("div","row"); const hp=el("span","pill"); row.appendChild(hp); c.appendChild(row);
     const clock=ms=>new Date(ms).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",timeZone:tz,timeZoneName:"short"});
     if(r.kind==="stations"){ const late=r.age>75; hp.className="pill "+(late?"warn":"ok"); hp.textContent=(late?"▲ Late":"● Reporting")+" · "+(r.age<1?"just now":Math.round(r.age)+" min ago")+" · last reading "+clock(r.newest); }
@@ -3397,7 +3477,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.3.2. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.4.0. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar from the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/")," (NWS NEXRAD), with rainfall and precipitation type from NOAA MRMS and HRRR, and ",A("RainViewer","https://www.rainviewer.com/")," as a backup. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }

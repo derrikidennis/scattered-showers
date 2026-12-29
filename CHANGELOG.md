@@ -2,6 +2,14 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.4.0 (2026-12-29)
+
+- Station pages now show lightning when a nearby airport reports thunder.
+- Lightning flashes are softer.
+- October hills in rolling country have clumps of fall color, and they draw faster than the first try.
+- Grain elevators only show up in farm country now, not in the mountains or by the sea.
+- A few new things to spot in the sky banner.
+
 ## 1.3.2 (2026-12-29)
 
 - Small towns in the sky banner are less blocky, day and night.
