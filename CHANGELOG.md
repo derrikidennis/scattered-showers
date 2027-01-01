@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.4.2 (2027-01-01)
+
+- Sleet and freezing rain no longer drop off the radar when the newest forecast model run has not been posted yet. The page uses the run before it.
+
 ## 1.4.1 (2027-01-01)
 
 - Radar works again. Its picture source moved to a new web address, which left missing squares and a slow start.
