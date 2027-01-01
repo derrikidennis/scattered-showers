@@ -222,6 +222,7 @@ input[type=date]:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .rd .rd-spd .rd-tick{position:absolute;left:50%;top:50%;width:2px;height:14px;margin:-7px 0 0 -1px;background:var(--mute);opacity:.55;border-radius:1px;pointer-events:none}
 .rd .rd-map{height:380px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;isolation:isolate}
 .rd.fs .rd-map{cursor:grab}
+.rd .rd-map .leaflet-radar-pane>.leaflet-layer{transition:opacity .25s linear}   /* radar frames fade into each other instead of snapping */
 .card.rd.fs{position:fixed;inset:0;z-index:1000;border-radius:0;display:flex;flex-direction:column;padding:12px;margin:0}
 .rd.fs .rd-map{flex:1;height:auto;border-radius:0}
 .rd .rd-msg{color:var(--gold);font-size:12.5px;margin-top:8px}
@@ -1419,20 +1420,23 @@ function radarSection(s,ext){
     const load=url=>new Promise(res=>{ const im=new Image(); im.crossOrigin="anonymous"; const to=setTimeout(()=>{ im.onload=im.onerror=null; res(null); },9000);
       im.onload=()=>{ clearTimeout(to); res(im); }; im.onerror=()=>{ clearTimeout(to); res(null); }; im.src=url; });
     const px=im=>{ if(!im) return null; try{ const c=document.createElement("canvas"); c.width=sz.x; c.height=sz.y; const x=c.getContext("2d",{willReadFrequently:true}); x.drawImage(im,0,0,sz.x,sz.y); return x.getImageData(0,0,sz.x,sz.y).data; }catch(e){ return null; } };
-    const base=new Image(); base.crossOrigin="anonymous";
-    base.onerror=()=>{ if(self._map) done(new Error("tile"),t); };
-    base.onload=()=>{ if(!self._map) return; const x=t.getContext("2d",{willReadFrequently:true}); x.drawImage(base,0,0,sz.x,sz.y);
+    /* The radar servers sometimes answer with an error for one square, so ask again a few times before leaving a hole. */
+    const loadTry=(url,n)=>load(url).then(im=>(im||n<=0||!self._map)?im:new Promise(r=>setTimeout(r,700)).then(()=>loadTry(url+(url.indexOf("?")<0?"?":"&")+"r="+n,n-1)));
+    loadTry(this.options.url.replace("{z}",co.z).replace("{x}",co.x).replace("{y}",co.y),3).then(base=>{ if(!self._map) return; if(!base){ done(new Error("tile"),t); return; }
+      const x=t.getContext("2d",{willReadFrequently:true}); x.drawImage(base,0,0,sz.x,sz.y);
       let any=false; try{ const d=x.getImageData(0,0,sz.x,sz.y).data; for(let i=3;i<d.length;i+=4) if(d[i]){ any=true; break; } }catch(e){}
       if(!any){ done(null,t); return; }                                     /* nothing on this tile, so no type lookups */
-      Promise.all([load(mrmsUrl(co,f.t)),load(hrrrUrl(co,f.t))]).then(r=>{ if(!self._map) return;
-        let res={}; try{ res=radarCompose(x,sz.x,sz.y,co.z,px(r[0]),px(r[1]))||{}; }catch(e){}
+      try{ radarCompose(x,sz.x,sz.y,co.z,null,null); }catch(e){}
+      done(null,t);                                                         /* show the rain now; snow and ice colors follow when their layers answer */
+      Promise.all([loadTry(mrmsUrl(co,f.t),1),loadTry(hrrrUrl(co,f.t),1)]).then(r=>{ if(!self._map) return;
+        let res={}; try{ x.clearRect(0,0,sz.x,sz.y); x.drawImage(base,0,0,sz.x,sz.y); res=radarCompose(x,sz.x,sz.y,co.z,px(r[0]),px(r[1]))||{}; }catch(e){}
         if(res.snow||res.frzr||res.sleet){ f.types=f.types||{}; ["snow","frzr","sleet"].forEach(k=>{ if(res[k]) f.types[k]=1; }); if(inst.frames[inst.cur]===f) updateLegend(); }
-        done(null,t); }); };
-    base.src=this.options.url.replace("{z}",co.z).replace("{x}",co.x).replace("{y}",co.y); return t; } });
+      }); });
+    return t; } });
   const mrmsUrl=(co,ms)=>{ const S=40075016.6855784/Math.pow(2,co.z), x0=-20037508.3428+co.x*S, y1=20037508.3428-co.y*S, iso=new Date(Math.round(ms/120000)*120000).toISOString().slice(0,19)+"Z";
     return "https://opengeo.ncep.noaa.gov/geoserver/conus/conus_pcpn_typ/ows?service=WMS&version=1.3.0&request=GetMap&layers=conus_pcpn_typ&styles=&format=image/png&transparent=true&crs=EPSG:3857&bbox="+[x0,y1-S,x0+S,y1].join(",")+"&width=256&height=256&time="+iso; };
   const hrrrUrl=(co,ms)=>{ const H=Math.floor((ms-3600000)/3600000)*3600000, F=Math.min(1080,Math.max(0,Math.round((ms-H)/900000)*15)), d=new Date(H);
-    return "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F"+String(F).padStart(4,"0")+"-"+d.getUTCFullYear()+p2(d.getUTCMonth()+1)+p2(d.getUTCDate())+p2(d.getUTCHours())+"00/"+co.z+"/"+co.x+"/"+co.y+".png"; };
+    return "https://iem.weather.im/cache/tile.py/1.0.0/hrrr::REFP-F"+String(F).padStart(4,"0")+"-"+d.getUTCFullYear()+p2(d.getUTCMonth()+1)+p2(d.getUTCDate())+p2(d.getUTCHours())+"00/"+co.z+"/"+co.x+"/"+co.y+".png"; };
   const lg=el("div","rd-leg"); lg.style.display="none";
   function updateLegend(){ const f=inst.frames[inst.cur], ty=(f&&f.types)||{}; lg.textContent=""; if(!ty.snow&&!ty.frzr&&!ty.sleet){ lg.style.display="none"; return; }
     const row=(g,txt)=>{ const r=el("div"); const sw=el("span","sw"); sw.style.background=g; r.appendChild(sw); r.appendChild(document.createTextNode(txt)); lg.appendChild(r); };
@@ -1441,7 +1445,7 @@ function radarSection(s,ext){
     if(ty.sleet) row("linear-gradient(90deg,rgb(205,170,255),rgb(100,40,200))","Sleet");
     if(ty.frzr||ty.sleet) lg.appendChild(el("small",null,"Ice type is from a forecast model and can be off."));
     lg.style.display=""; }
-  const iemUrl=ms=>{ const d=new Date(ms); return "https://mesonet.agron.iastate.edu/c/tile.py/1.0.0/ridge::USCOMP-N0Q-"+d.getUTCFullYear()+p2(d.getUTCMonth()+1)+p2(d.getUTCDate())+p2(d.getUTCHours())+p2(d.getUTCMinutes())+"/{z}/{x}/{y}.png"; };
+  const iemUrl=ms=>{ const d=new Date(ms); return "https://iem.weather.im/c/tile.py/1.0.0/ridge::USCOMP-N0Q-"+d.getUTCFullYear()+p2(d.getUTCMonth()+1)+p2(d.getUTCDate())+p2(d.getUTCHours())+p2(d.getUTCMinutes())+"/{z}/{x}/{y}.png"; };
   const iemNewest=()=>Math.floor((Date.now()-120000)/STEP)*STEP;      /* two minutes of slack so the frame is surely there */
   const fmtTime=ms=>new Intl.DateTimeFormat("en-US",{timeZone:s.tz,month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(new Date(ms));
   const RVCREDIT='Weather data by <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a>';
@@ -1464,7 +1468,8 @@ function radarSection(s,ext){
   function tick(){ if(inst.dead||!inst.playing) return;
     if(inst.visible&&!document.hidden&&inst.frames.length){ const nx=inst.cur>=inst.frames.length-1?0:inst.cur+1;
       if(inst.frames[nx].rv&&!inst.frames[nx].ready){ later(tick,500); return; }       /* RainViewer frame still loading: wait for it */
-      show(nx); }
+      if(!inst.frames[nx].rv&&!inst.frames[nx].ready&&(inst.waits||0)<12){ ensure(nx); inst.waits=(inst.waits||0)+1; later(tick,250); return; }   /* wait up to 3 s so a half-loaded frame is not shown */
+      inst.waits=0; show(nx); }
     schedule(); }
   function credits(){ const a=inst.map.attributionControl; a.removeAttribution(RVCREDIT); if(inst.source==="rv") a.addAttribution(RVCREDIT); }
   function buildFrames(){
@@ -1669,11 +1674,11 @@ async function cvConditions(pl){
   }catch(e){ return null; } }));
   const ok=reads.filter(Boolean);
   if(ok.length){
-    const use=ok.filter(r=>r.st.d<=ok[0].st.d+2), tt=use.map(r=>r.t), tx=use.find(r=>r.txt);
+    const use=ok.filter(r=>r.st.d<=ok[0].st.d+2), tt=use.map(r=>r.t), tx=use.find(r=>r.txt)||ok.find(r=>r.txt&&r.st.d<=20&&r.age<=75);   /* if the nearest stations report no sky words, borrow them from a fresh report within 20 miles */
     let txt=tx?tx.txt:"", txtSrc=tx?"obs":"none";
     if(!txt&&pl.hourlyUrl){ try{ const h=await cvGet(pl.hourlyUrl); const per=(h.properties&&h.properties.periods||[])[0]; if(per&&per.shortForecast){ txt=per.shortForecast; txtSrc="forecast"; } }catch(e){} }
     const dv=use.filter(r=>r.dir!==null&&r.w>=1); let dir=null; if(dv.length){ let x=0,y=0; dv.forEach(r=>{ x+=Math.sin(r.dir*Math.PI/180); y+=Math.cos(r.dir*Math.PI/180); }); dir=(Math.atan2(x,y)*180/Math.PI+360)%360; }
-    return {kind:"stations",n:use.length,near:ok[0].st,dmin:Math.min(...use.map(r=>r.st.d)),dmax:Math.max(...use.map(r=>r.st.d)),t:CV_MED(tt),tmin:Math.min(...tt),tmax:Math.max(...tt),w:CV_MED(use.map(r=>r.w)),g:cvMed(use.map(r=>r.g)),dir,rh:cvMed(use.map(r=>r.rh)),pr:cvMed(use.map(r=>r.pr)),txt,age:Math.min(...use.map(r=>r.age)),newest:Math.max(...use.map(r=>r.ts)),used:use.map(r=>r.st.id),txtSrc:txtSrc};
+    return {kind:"stations",n:use.length,near:ok[0].st,dmin:Math.min(...use.map(r=>r.st.d)),dmax:Math.max(...use.map(r=>r.st.d)),t:CV_MED(tt),tmin:Math.min(...tt),tmax:Math.max(...tt),w:CV_MED(use.map(r=>r.w)),g:cvMed(use.map(r=>r.g)),dir,rh:cvMed(use.map(r=>r.rh)),pr:cvMed(use.map(r=>r.pr)),txt,age:Math.min(...use.map(r=>r.age)),newest:Math.max(...use.map(r=>r.ts)),used:use.map(r=>r.st.id),txtSrc:txtSrc,txtFrom:(tx&&use.indexOf(tx)<0)?tx.st:null};
   }
   const j=await cvGet("https://api.open-meteo.com/v1/forecast?latitude="+pl.lat.toFixed(4)+"&longitude="+pl.lon.toFixed(4)+"&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto");
   const c=j.current||{}; if(typeof c.temperature_2m!=="number") throw new Error("no data");
@@ -3234,6 +3239,7 @@ function customView(){
       const age=r.age<1?"just now":Math.round(r.age)+" min ago";
       src=r.n===1?"Station "+r.near.id+" ("+r.near.name+"), "+r.near.d.toFixed(1)+" mi away, reported "+age+".":r.n+" stations, "+r.dmin.toFixed(1)+" to "+r.dmax.toFixed(1)+" mi away, "+(Math.round(r.tmin)===Math.round(r.tmax)?"all "+Math.round(r.tmin):Math.round(r.tmin)+" to "+Math.round(r.tmax))+"°F, showing the middle reading. Nearest: "+r.near.id+" ("+r.near.name+"). Newest report "+age+".";
     } else src="Modeled for this spot, not measured. No nearby station had a fresh reading.";
+    if(r.txtFrom) src+=" The sky words come from "+r.txtFrom.id+" ("+r.txtFrom.name+"), "+r.txtFrom.d.toFixed(1)+" mi away, because the nearer stations did not report any.";
     const srcNote=el("div","note",(r.txt?r.txt+". ":"")+src); c.appendChild(srcNote);
     if(r.kind==="stations"&&r.age>75) c.appendChild(el("div","note cvlate","NWS airport data is running late."));
     const tiles=el("div","tiles");
@@ -3477,7 +3483,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.4.0. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.4.1. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar from the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/")," (NWS NEXRAD), with rainfall and precipitation type from NOAA MRMS and HRRR, and ",A("RainViewer","https://www.rainviewer.com/")," as a backup. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }

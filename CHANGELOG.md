@@ -2,6 +2,14 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.4.1 (2027-01-01)
+
+- Radar works again. Its picture source moved to a new web address, which left missing squares and a slow start.
+- A radar square that fails to load is asked for again.
+- Rain shows on the radar without waiting for the snow and ice colors.
+- Radar pictures fade into each other, and playback waits for a picture that is still loading.
+- For a searched place, if the closest stations report no sky words, the banner uses a fresh report from within 20 miles and says so.
+
 ## 1.4.0 (2026-12-29)
 
 - Station pages now show lightning when a nearby airport reports thunder.
