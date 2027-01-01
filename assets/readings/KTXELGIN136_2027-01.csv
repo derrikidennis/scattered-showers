@@ -1,0 +1,3 @@
+stationID,obsTimeUtc,obsTimeLocal,epoch,tz,lat,lon,solarRadiationHigh,uvHigh,winddirAvg,humidityHigh,humidityLow,humidityAvg,qcStatus,tempHigh,tempLow,tempAvg,windspeedHigh,windspeedLow,windspeedAvg,windgustHigh,windgustLow,windgustAvg,dewptHigh,dewptLow,dewptAvg,windchillHigh,windchillLow,windchillAvg,heatindexHigh,heatindexLow,heatindexAvg,pressureMax,pressureMin,pressureTrend,precipRate,precipTotal
+KTXELGIN136,2027-01-01T06:04:51Z,2027-01-01 00:04:51,1798783491,America/Chicago,30.353,-97.375,,4.0,301,94,93,93,1,62,62,62,5,0,2,5,0,3,60,60,60,62,62,62,62,62,62,29.48,29.47,0.12,0.0,0.0
+KTXELGIN136,2027-01-01T06:09:51Z,2027-01-01 00:09:51,1798783791,America/Chicago,30.353,-97.375,,4.0,300,94,94,94,1,63,62,62,5,0,2,5,0,5,61,60,60,63,62,62,63,62,62,29.48,29.48,0.0,0.0,0.0
