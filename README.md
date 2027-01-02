@@ -4,7 +4,7 @@ A homemade weather dashboard for three backyard weather stations, and for any pl
 
 **Live page: https://derrikidennis.github.io/scattered-showers/**
 
-Version 1.5.3 (2027-01-02). What changed: [CHANGELOG.md](CHANGELOG.md).
+Version 1.5.4 (2027-01-02). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ![The Scattered Showers dashboard in dark mode, showing the Fort Wayne station: a sky banner, current conditions and the 48-hour temperature line](docx/img/Scattered_Showers_Screenshot.png)
 
@@ -14,7 +14,7 @@ The stations are Acurite personal weather stations in Fort Wayne (Indiana), Elgi
 
 - A card per station with current temperature, wind, humidity, pressure and rain, and a gauge view when you pick one station
 - History charts, each with a Chart/Table switch if you'd rather read numbers
-- A 5-day forecast for each station, plus a 48-hour forecast drawn as a temperature line with a weather icon for each hour, colored like the Temperature gauge, with moving streaks on windy hours, both from the National Weather Service
+- A 7-day forecast for each station, plus a 48-hour forecast drawn as a temperature line with a weather icon for each hour, colored like the Temperature gauge, with moving streaks on windy hours, both from the National Weather Service
 - Time ranges from Today up to everything saved, or pick your own dates
 - A station reporting health table that counts outages
 - Active National Weather Service alerts for each location, colored the way the NWS colors them

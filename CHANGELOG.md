@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.5.4 (2027-01-02)
+
+- The forecast shows 7 days instead of 5.
+
 ## 1.5.3 (2027-01-02)
 
 - The custom place view no longer shows the "Updated" time, which belonged to the home stations.

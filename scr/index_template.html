@@ -91,7 +91,7 @@ th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white
 th:first-child,td:first-child{text-align:left}
 th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--card)}
 .scroll{overflow:auto;max-height:340px}
-.fc{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.fc{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .hr{display:flex;overflow-x:auto;padding:12px 8px 10px;background:var(--card);border-radius:12px;cursor:grab;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior-x:contain}
 .hr.drag{cursor:grabbing;user-select:none}
 .hr .hrin{position:relative;flex:0 0 auto}
@@ -1005,7 +1005,7 @@ function healthTable(stations){
   return buildTable(["Station","Outages in range","Clear for"],rows,"scroll");
 }
 function forecastTable(stations){
-  const days=[...new Set(stations.flatMap(s=>((DATA.forecast[s.id]||{}).days||[]).map(d=>d.date)))].sort().slice(0,5);
+  const days=[...new Set(stations.flatMap(s=>((DATA.forecast[s.id]||{}).days||[]).map(d=>d.date)))].sort().slice(0,7);
   const head=["Station",...days.map(d=>dayLbl(Date.parse(d+"T12:00:00Z")/1000,"UTC"))];
   const rows=stations.map(s=>{ const f=(DATA.forecast[s.id]||{}).days||[]; return [short(s),...days.map(d=>{ const x=f.find(y=>y.date===d); return x?((x.hi==null?"–":fmt0(x.hi)+"°")+" / "+(x.lo==null?"–":fmt0(x.lo)+"°")+" · "+(x.rainChance==null?"–":x.rainChance)+"% rain"):"–"; })]; });
   return buildTable(head,rows,"scroll");
@@ -3497,7 +3497,7 @@ function customView(){
   UPDATERS.push(()=>{ if(!curPl) return; if(!document.hidden&&Date.now()-fcTry>=(fc&&!fcErr?1800000:300000)) loadFc(curPl); else if(fc&&new Date().getHours()!==fcHour) drawFc(); });
   return wrap;
 }
-function forecastCards(s,fc){ const g=el("div","grid fc"); fc.slice(0,5).forEach(d=>{ const c=card(); c.appendChild(wxIcon(d.icon)); c.appendChild(el("div","d",d.tonight?"Tonight":d.day)); const hl=el("div","hl",d.hi==null?"–":fmt0(d.hi)+"°"); hl.appendChild(el("small",null," / "+(d.lo==null?"–":fmt0(d.lo)+"°"))); c.appendChild(hl); c.appendChild(el("div",null,d.phrase||"")); c.appendChild(el("p",null,(d.rainChance==null?"":d.rainChance+"% chance of rain · ")+(d.wind!=null?"wind "+d.wind+" mph "+(d.windDir||""):""))); if(d.text) c.appendChild(el("p",null,d.text.replace(/ \./g,"."))); { const sl=sunLine(s,d.date,true); if(sl) c.appendChild(el("p",null,sl)); } g.appendChild(c); }); return g; }
+function forecastCards(s,fc){ const g=el("div","grid fc"); fc.slice(0,7).forEach(d=>{ const c=card(); c.appendChild(wxIcon(d.icon)); c.appendChild(el("div","d",d.tonight?"Tonight":d.day)); const hl=el("div","hl",d.hi==null?"–":fmt0(d.hi)+"°"); hl.appendChild(el("small",null," / "+(d.lo==null?"–":fmt0(d.lo)+"°"))); c.appendChild(hl); c.appendChild(el("div",null,d.phrase||"")); c.appendChild(el("p",null,(d.rainChance==null?"":d.rainChance+"% chance of rain · ")+(d.wind!=null?"wind "+d.wind+" mph "+(d.windDir||""):""))); if(d.text) c.appendChild(el("p",null,d.text.replace(/ \./g,"."))); { const sl=sunLine(s,d.date,true); if(sl) c.appendChild(el("p",null,sl)); } g.appendChild(c); }); return g; }
 function render(){
   radarDestroy();
   fxReset(); UPDATERS.length=0; pruneOpen(); UPDATERS.push(alertNote); alertNote();
@@ -3508,7 +3508,7 @@ function render(){
   let draws=[];
   if(state.station==="all"){
     const g=el("div","grid cards"); ST.forEach(s=>g.appendChild(stationCard(s))); main.appendChild(section("Right now",g,"Data provided by Weather Underground. Stations are Acurite personal weather stations."));
-    main.appendChild(section("Next 5 days",forecastTable(ST),"Forecast comes from the National Weather Service for each station's location, refreshed about once an hour. Chance of rain is the higher of the day and the night."));
+    main.appendChild(section("Next 7 days",forecastTable(ST),"Forecast comes from the National Weather Service for each station's location, refreshed about once an hour. Chance of rain is the higher of the day and the night."));
     main.appendChild(section("Station reporting health",healthTable(ST),"An outage is any silence longer than 10 minutes between 5-minute readings. Outages are counted for the range picked at the top. Clear for is how long the station has reported without one, up to 30 days."));
   } else {
     const s=byId(state.station);
@@ -3584,7 +3584,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.5.3. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.5.4. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar and precipitation type from NOAA MRMS and HRRR (HRRR pictures by way of the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/"),"), with the Mesonet and ",A("RainViewer","https://www.rainviewer.com/")," as backups. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }
