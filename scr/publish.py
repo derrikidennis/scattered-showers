@@ -36,7 +36,7 @@ BASE = HERE.parent
 SRC = BASE / "src"
 PUB = BASE / "scattered-showers"                # the GitHub Desktop repository folder
 
-CODE = ["wu_collect.py", "build_dashboard.py", "wx_alerts.py", "wx_alert_shapes.py", "wx_snow.py", "wx_lock.py", "robot.py", "publish.py"]
+CODE = ["wu_collect.py", "build_dashboard.py", "wx_alerts.py", "wx_alert_shapes.py", "wx_snow.py", "wx_lock.py", "robot.py", "publish.py", "daily_check.py"]
 OLD_PUBLISHED = ["index.html", "dataSource/meta.json"]     # what branch publishing used; the robot builds these now
 
 GITIGNORE = """# Private or generated. None of this may ever be committed to main. (Written by scr/publish.py.)

@@ -1,0 +1,55 @@
+# The daily check. GitHub reads this from .github/workflows/daily_check.yml (scr/publish.py copies it there).
+# No timer here: the Cloudflare pinger presses "Run workflow" once a day (GitHub's own timer never fired for this repo).
+name: Scattered Showers daily check
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: "Send a made-up TEST email instead of checking"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scattered-showers-daily-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Get yesterday's memory
+        uses: actions/cache/restore@v5
+        with:
+          path: scr/daily_check_state.json
+          key: daily-check-${{ github.run_id }}
+          restore-keys: daily-check-
+
+      - name: Check and email
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          CARTO_KEY: ${{ secrets.CARTO_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scr/daily_check.py ${{ inputs.test_email && '--test-email' || '--send' }}
+
+      - name: Keep today's memory
+        if: always() && !inputs.test_email && hashFiles('scr/daily_check_state.json') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: scr/daily_check_state.json
+          key: daily-check-${{ github.run_id }}
