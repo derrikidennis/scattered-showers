@@ -2,6 +2,11 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.5.1 (2027-01-02)
+
+- The custom place view no longer shows an old "Alerts last checked" warning that belongs to the home stations.
+- Leaving the custom view for a station page checks for newer data right away.
+
 ## 1.5.0 (2027-01-01)
 
 - New radar from NOAA: a picture every 2 minutes (every 4 on phones and tablets), showing the strongest echo at any height.
