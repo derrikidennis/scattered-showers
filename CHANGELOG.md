@@ -2,6 +2,12 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.4.3 (2027-01-01)
+
+- The overview checks for newer readings every time you return to it, and tries again if a check fails.
+- A station banner opens on the last airport weather report instead of the forecast's guess.
+- The app keeps a saved copy of itself, so an iPad or phone that cannot load a fresh page after sleeping opens that copy instead of a blank screen. Not yet confirmed on the iPad that showed the problem.
+
 ## 1.4.2 (2027-01-01)
 
 - Sleet and freezing rain no longer drop off the radar when the newest forecast model run has not been posted yet. The page uses the run before it.

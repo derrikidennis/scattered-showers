@@ -1142,7 +1142,13 @@ function stationAirLevel(txt,layers){
   if(lv==null){ const m={SKC:1,CLR:1,FEW:2,SCT:3,BKN:4,OVC:5,VV:5}; let best=0; (layers||[]).forEach(l=>{ const v=m[l&&l.amount]||0; if(v>best) best=v; }); if(best) lv=best; }
   if(lv==null&&STAIR_PRECIP.test(txt)) lv=5;
   return lv; }
-async function stationAir(s){
+/* The last airport report per station is kept, so a banner opens on real weather instead of the forecast guess (1.4.3). */
+const AIR_KEY="ss.air", AIR_RUN=new Map();
+function airCached(s){ try{ const o=JSON.parse(localStorage.getItem(AIR_KEY)||"{}")[s.id]; if(!o) return null; const age=(Date.now()-o.ts)/60000; return age<=75?Object.assign(o,{age:Math.max(0,age)}):null; }catch(e){ return null; } }
+function stationAir(s){ const m=AIR_RUN.get(s.id); if(m&&Date.now()-m.at<60000) return m.p;
+  const p=stationAirFetch(s).then(o=>{ if(!o) AIR_RUN.delete(s.id); try{ const all=JSON.parse(localStorage.getItem(AIR_KEY)||"{}"); if(o){ all[s.id]=o; localStorage.setItem(AIR_KEY,JSON.stringify(all)); } }catch(e){} return o||airCached(s); });
+  AIR_RUN.set(s.id,{at:Date.now(),p:p}); return p; }
+async function stationAirFetch(s){
   const now=Date.now();
   const rs=await Promise.all((s.air||[]).map(async a=>{ try{
     const j=await cvGet("https://api.weather.gov/stations/"+encodeURIComponent(a[0])+"/observations?limit=6");
@@ -1234,7 +1240,7 @@ function stationSky(s,mode,o,ty){
 function stationHead(s){
   const c=card("st"); c.style.setProperty("--c",color[s.id]); c.classList.add("cvfx");   /* moving rain and wind draw over the banner, as on a custom place */
   const L=s.latest;
-  let bn=stationSky(s,"wait"); c.appendChild(bn); if(skySt&&SKY_RO) SKY_RO.unobserve(skySt); skySt=bn; if(SKY_RO) SKY_RO.observe(bn);
+  const seen=airCached(s); let bn=seen?stationSky(s,"air",seen,null):stationSky(s,"wait"); c.appendChild(bn); if(skySt&&SKY_RO) SKY_RO.unobserve(skySt); skySt=bn; if(SKY_RO) SKY_RO.observe(bn);
   const row=el("div","row"); const hp=el("span","pill"); row.appendChild(hp); c.appendChild(row);
   const skyNote=el("div","note",""); skyNote.style.display="none"; c.appendChild(skyNote);
   const skyApply=async()=>{
@@ -3406,6 +3412,7 @@ function render(){
   if(isCV()){ main.appendChild(customView()); return; }
   let draws=[];
   if(state.station==="all"){
+    if(CHECK_NOW) CHECK_NOW("overview");
     const g=el("div","grid cards"); ST.forEach(s=>g.appendChild(stationCard(s))); main.appendChild(section("Right now",g,"Data provided by Weather Underground. Stations are Acurite personal weather stations."));
     main.appendChild(section("Next 5 days",forecastTable(ST),"Forecast comes from the National Weather Service for each station's location, refreshed about once an hour. Chance of rain is the higher of the day and the night."));
     main.appendChild(section("Station reporting health",healthTable(ST),"An outage is any silence longer than 10 minutes between 5-minute readings. Outages are counted for the range picked at the top. Clear for is how long the station has reported without one, up to 30 days."));
@@ -3483,12 +3490,13 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.4.2. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.4.3. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar from the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/")," (NWS NEXRAD), with rainfall and precipitation type from NOAA MRMS and HRRR, and ",A("RainViewer","https://www.rainviewer.com/")," as a backup. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }
   const view=restoreView(); CV_RESTORE=(view&&view.c&&typeof view.c.lat==="number"&&typeof view.c.lon==="number"&&view.c.label)?view.c:null;
   initRefresh();
+  ST.forEach(s=>stationAir(s).catch(()=>null));
   render();
   if(view&&view.y) setTimeout(()=>window.scrollTo(0,view.y),80);
   initAutoUpdate(); setInterval(()=>UPDATERS.forEach(f=>f()),60000); let rt; window.addEventListener("resize",()=>{ clearTimeout(rt); rt=setTimeout(()=>{ if(!isCV()) render(); },200); });
@@ -3520,7 +3528,7 @@ function initRefresh(){
 }
 /* Quiet auto-update: once a minute, read a tiny file with the build time. Reload only when a newer build is there,
    and never while a menu is open or a box is being used. This asks the helper on this PC, never Weather Underground. */
-let REFRESHING=false;
+let REFRESHING=false, CHECK_NOW=null;   /* set by initAutoUpdate; render() calls it when the overview is shown (1.4.3) */
 function initAutoUpdate(){
   if(location.protocol==="file:") return;
   /* Open log (added 2026-11-07): a few small lines at the bottom of the page that say what the page did when it opened, so a slow
@@ -3541,13 +3549,14 @@ function initAutoUpdate(){
   let lastKey=0; document.addEventListener("keydown",()=>{ lastKey=Date.now(); },true);
   const busyUI=()=>{ const open=id=>{ const e=document.getElementById(id); return e&&e.classList.contains("open"); }; const a=document.activeElement;
     return isCV()||open("datePop")||open("fpanel")||(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&Date.now()-lastKey<60000); };
+  let fails=0; const retry=()=>{ if(fails<3){ fails++; setTimeout(()=>tick("retry"),4000*fails); } };
   const tick=async why=>{
     if(REFRESHING) return;
     const t1=Date.now();
     try{
       const r=await fetch("dataSource/meta.json?t="+Date.now(),{cache:"no-store"});
-      if(!r.ok){ note("check ("+why+"): server said "+r.status); checkDone(); return; }
-      const m=await r.json();
+      if(!r.ok){ note("check ("+why+"): server said "+r.status); checkDone(); retry(); return; }
+      const m=await r.json(); fails=0;
       const newer=!!(m&&m.built&&Date.parse(m.built)>Date.parse(DATA.built));
       if(newer||why!=="timer") note("check ("+why+"): "+(Date.now()-t1)+" ms, server build "+(m&&m.built?hhmm(Date.parse(m.built)/1000):"?")+(newer?", newer":", same"));
       if(newer&&!busyUI()&&!REFRESHING){
@@ -3564,7 +3573,7 @@ function initAutoUpdate(){
       }
       if(newer&&busyUI()) note("newer data waiting, a menu is open");
       else checkDone();
-    }catch(e){ note("check ("+why+"): failed"); checkDone(); }
+    }catch(e){ note("check ("+why+"): failed"); checkDone(); retry(); }
   };
   setInterval(()=>tick("timer"),60000);
   /* A window that sat behind others (or a PC that slept) has its timers slowed or paused: check the moment it is looked at again. */
@@ -3574,8 +3583,11 @@ function initAutoUpdate(){
      browser restores a page it kept frozen in memory. */
   window.addEventListener("pageshow",e=>{ if(e.persisted) look("restored"); });
   lastLook=Date.now(); tick("open");
+  let lastView=Date.now(); CHECK_NOW=why=>{ if(Date.now()-lastView<10000) return; lastView=Date.now(); setTimeout(()=>tick(why),0); };
 }
 init();
+/* Keep a saved copy of the page for when a fresh one will not load (see pwa/sw.js, added 1.4.3). */
+if("serviceWorker" in navigator&&location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
