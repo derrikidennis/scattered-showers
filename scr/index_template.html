@@ -35,6 +35,12 @@ try{var t=localStorage.getItem("ss.theme");if(t==="light"||t==="dark")document.d
 .fl .side{padding:8px}
 @media(max-width:430px){.fl .box{padding:4px}.fl .fr{grid-template-columns:50px 24px 32px 28px minmax(0,1fr) 28px;gap:5px;padding:4px;font-size:13.5px}.fl .fr .ic{width:24px;height:24px}.fl .pc{font-size:12px}}
 @media(max-width:700px){.fl{grid-template-columns:minmax(0,1fr)}.fl .side{display:none}.fl .under.open{display:block}}
+
+.ovp{display:none}
+.ovbtns{display:flex;gap:6px;margin-bottom:8px}
+.ovbtns button{flex:1 1 0;min-height:40px;padding:6px 4px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--mute);font:inherit;font-size:14px;cursor:pointer}
+.ovbtns button[aria-pressed="true"]{background:var(--card2);color:var(--ink);font-weight:650;border-color:var(--purple)}
+@media(max-width:700px){.ovw{display:none}.ovp{display:block}}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#15141b;--card:#1c1b25;--card2:#232230;--ink:#edecee;--mute:#8f8ca3;--line:#2e2c3b;--grid:#2a2837;--mint:#61ffca;--gold:#ffca85;--hot:#ff6767;--pink:#f694ff;--cool:#82e2ff;--purple:#a277ff;--storm:#7aa2ff;--tipbg:#0f0e14;--ovl:rgba(21,20,27,.9);--shd:#0008;--mapbg:#0e0d13;--abd:transparent}
@@ -1029,8 +1035,16 @@ function forecastTable(stations){
   const days=[...new Set(stations.flatMap(s=>((DATA.forecast[s.id]||{}).days||[]).map(d=>d.date)))].sort().slice(0,7);
   const head=["Station",...days.map(d=>dayLbl(Date.parse(d+"T12:00:00Z")/1000,"UTC"))];
   const rows=stations.map(s=>{ const f=(DATA.forecast[s.id]||{}).days||[]; return [short(s),...days.map(d=>{ const x=f.find(y=>y.date===d); return x?((x.hi==null?"–":fmt0(x.hi)+"°")+" / "+(x.lo==null?"–":fmt0(x.lo)+"°")+" · "+(x.rainChance==null?"–":x.rainChance)+"% rain"):"–"; })]; });
-  return buildTable(head,rows,"scroll");
+  /* wide screens compare the towns side by side; a phone gets one town at a time, as the same list the station page uses */
+  const box=el("div"), wide=el("div","ovw"), narrow=el("div","ovp"), bar=el("div","ovbtns"), body=el("div");
+  wide.appendChild(buildTable(head,rows,"scroll"));
+  const btns=stations.map(s=>{ const b=el("button",null,short(s)); b.type="button"; b.addEventListener("click",()=>{ OVSEL=s.id; pick(); }); bar.appendChild(b); return b; });
+  const pick=()=>{ const i=Math.max(0,stations.findIndex(s=>s.id===OVSEL)), s=stations[i], f=(DATA.forecast[s.id]||{}).days||[];
+    btns.forEach((b,n)=>b.setAttribute("aria-pressed",n===i));
+    body.replaceChildren(f.length?forecastCards(s,f):el("div","note","No forecast for this station yet.")); };
+  pick(); narrow.appendChild(bar); narrow.appendChild(body); box.appendChild(wide); box.appendChild(narrow); return box;
 }
+let OVSEL=null;   /* which town is picked on a phone */
 function section(title, node, note){ const f=document.createDocumentFragment(); f.appendChild(el("h2",null,title)); f.appendChild(node); if(note) f.appendChild(el("div","note",note)); return f; }
 
 /* ---- dials (drawn here, no outside images) ---- */
@@ -3635,7 +3649,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.6.0. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.6.1. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar and precipitation type from NOAA MRMS and HRRR (HRRR pictures by way of the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/"),"), with the Mesonet and ",A("RainViewer","https://www.rainviewer.com/")," as backups. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }

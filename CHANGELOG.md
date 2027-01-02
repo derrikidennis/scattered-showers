@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.6.1 (2027-01-02)
+
+- On a phone, the overview's 7-day table is now three town buttons over the daily list. Wide screens keep the table.
+
 ## 1.6.0 (2027-01-02)
 
 - The forecast on a station or place page is now a list, one row a day, with a temperature color bar. Tap or click a day for the details.
