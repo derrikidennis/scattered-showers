@@ -15,9 +15,10 @@ Rules: FIX items email at once. CAN WAIT items email only if they also failed on
 (remembered in daily_check_state.json). Healed station gaps are only summed up on Sunday.
 Test switches never change that memory. Exit code 0 = no problem email, 1 = problem email.
 """
-import contextlib, csv, io, json, os, re, smtplib, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import contextlib, csv, imaplib, io, json, os, re, smtplib, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import make_msgid
 from pathlib import Path
 
 SITE = "https://derrikidennis.github.io/scattered-showers/"
@@ -463,6 +464,26 @@ def write_email(fix, wait, watching, week, sunday):
     return name + "OK: all fine", "\n".join(body)
 
 
+def to_inbox(address, password, msg_id):
+    """Gmail files mail you send yourself outside the Inbox. Put it there, unread and marked important."""
+    with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as m:
+        m.login(address, password)
+        # the All Mail folder has a different name in some languages, so find it by its tag
+        box = next((line.decode().rsplit(' "/" ', 1)[-1] for line in m.list()[1] if rb"\All" in line), '"[Gmail]/All Mail"')
+        m.select(box)
+        for _ in range(6):   # it can take a few seconds to show up
+            found = m.uid("SEARCH", None, "HEADER", "Message-ID", msg_id)[1][0].split()
+            if found:
+                uid = found[-1]
+                ok = m.uid("COPY", uid, "INBOX")[0] == "OK"
+                m.uid("STORE", uid, "-FLAGS", "(\\Seen)")
+                m.uid("STORE", uid, "+X-GM-LABELS", "(\\Important)")
+                if ok:
+                    return
+            time.sleep(5)
+    raise RuntimeError("could not find the message to move")
+
+
 def send_mail(subject, body):
     """From you, to you. Nothing about the address or password is ever printed."""
     address = os.environ.get("GMAIL_ADDRESS", "").strip()
@@ -471,10 +492,15 @@ def send_mail(subject, body):
         raise RuntimeError("GMAIL_ADDRESS or GMAIL_APP_PASSWORD is not set")
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = address, address, subject
+    msg["Message-ID"] = make_msgid(domain="scattered-showers.check")
     msg.set_content(body)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=30) as g:
         g.login(address, password)
         g.send_message(msg)
+    try:
+        to_inbox(address, password, msg["Message-ID"])
+    except Exception as e:
+        print(f"Sent, but could not move it to the Inbox ({type(e).__name__}). Look in All Mail.")
 
 
 def try_send(subject, body):
