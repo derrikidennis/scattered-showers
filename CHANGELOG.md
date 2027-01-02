@@ -2,6 +2,12 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.6.0 (2027-01-02)
+
+- The forecast on a station or place page is now a list, one row a day, with a temperature color bar. Tap or click a day for the details.
+- Rain chances of 30% or more show in blue.
+- "Forecast" is now "Daily", and "Daily summary" is now "Past days".
+
 ## 1.5.4 (2027-01-02)
 
 - The forecast shows 7 days instead of 5.

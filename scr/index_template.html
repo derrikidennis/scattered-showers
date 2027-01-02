@@ -14,7 +14,28 @@ try{var t=localStorage.getItem("ss.theme");if(t==="light"||t==="dark")document.d
 <meta name="apple-mobile-web-app-title" content="Sct Shwrs">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<style>/*__LEAFLET_CSS__*/</style>
+<style>/*__LEAFLET_CSS__*/
+/* ---- forecast list: one row a day, details under the row on a phone, beside the list on a wide screen ---- */
+.fl{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px;align-items:start}
+.fl .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px}
+.fl .fr{display:grid;grid-template-columns:58px 30px 42px 38px minmax(0,1fr) 38px;gap:8px;align-items:center;width:100%;min-height:48px;padding:4px 8px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14.5px;text-align:left;cursor:pointer}
+.fl .fr[aria-expanded="true"]{background:var(--card2)}
+.fl .fr:focus-visible{outline:2px solid var(--cool);outline-offset:-2px}
+.fl .fr .ic{width:30px;height:30px;margin:0}
+.fl .dn{font-weight:600}
+.fl .pc{color:var(--mute);font-size:13px;text-align:right}
+.fl .pc.wet{color:var(--storm);font-weight:700}
+.fl .tn{text-align:right;font-weight:600}
+.fl .bar{position:relative;height:7px;border-radius:4px;background:var(--line)}
+.fl .bar i{position:absolute;top:0;height:7px;min-width:7px;border-radius:4px}
+.fl .dt{padding:8px 12px 12px;color:var(--mute);font-size:13.5px;line-height:1.55}
+.fl .dt b{display:block;color:var(--ink);font-size:16px;font-weight:650;margin-bottom:4px}
+.fl .dt p{margin:6px 0 0}
+.fl .under{display:none}
+.fl .side{padding:8px}
+@media(max-width:430px){.fl .box{padding:4px}.fl .fr{grid-template-columns:50px 24px 32px 28px minmax(0,1fr) 28px;gap:5px;padding:4px;font-size:13.5px}.fl .fr .ic{width:24px;height:24px}.fl .pc{font-size:12px}}
+@media(max-width:700px){.fl{grid-template-columns:minmax(0,1fr)}.fl .side{display:none}.fl .under.open{display:block}}
+</style>
 <style>
 :root{color-scheme:dark;--bg:#15141b;--card:#1c1b25;--card2:#232230;--ink:#edecee;--mute:#8f8ca3;--line:#2e2c3b;--grid:#2a2837;--mint:#61ffca;--gold:#ffca85;--hot:#ff6767;--pink:#f694ff;--cool:#82e2ff;--purple:#a277ff;--storm:#7aa2ff;--tipbg:#0f0e14;--ovl:rgba(21,20,27,.9);--shd:#0008;--mapbg:#0e0d13;--abd:transparent}
 /* Light mode: the device says light and nothing is chosen (Auto), or Light was chosen. Dark is the base above. */
@@ -3398,7 +3419,7 @@ function customView(){
     const s={id:"__cv",tz:curTz,lat:curPl.lat,lon:curPl.lon}, f=document.createDocumentFragment();
     const hs=fc.hours?hourlySection(s,fc.hours):null;
     if(hs) f.appendChild(hs); else if(!fc.hours) f.appendChild(section("Hourly",note("Couldn't get the hourly forecast.","note cvmsg err")));
-    if(fc.days&&fc.days.length) f.appendChild(section("Forecast",forecastCards(s,fc.days),"Forecast comes from the National Weather Service for this spot, refreshed about every 30 minutes while this page is open. Chance of rain is the higher of the day and the night."));
+    if(fc.days&&fc.days.length) f.appendChild(section("Daily",forecastCards(s,fc.days),"Forecast comes from the National Weather Service for this spot, refreshed about every 30 minutes while this page is open. Chance of rain is the higher of the day and the night."));
     else f.appendChild(section("Forecast",note("Couldn't get the daily forecast.","note cvmsg err")));
     if(fcErr){ const when=new Date(fcAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",timeZone:curTz,timeZoneName:"short"}); f.appendChild(note("Couldn't update the forecast, showing the one from "+when+".","note cvmsg err")); }
     fcBox.replaceChildren(f);
@@ -3415,12 +3436,12 @@ function customView(){
   }
   function drawSum(){
     if(!curPl) return;
-    if(!sum){ sumBox.replaceChildren(sumErr?section("Daily summary",note("Couldn't get the daily summary. Will try again in a few minutes.","note cvmsg err")):note("Getting the daily summary...")); return; }
+    if(!sum){ sumBox.replaceChildren(sumErr?section("Past days",note("Couldn't get the past days. Will try again in a few minutes.","note cvmsg err")):note("Getting the past days...")); return; }
     const cs={id:"__cv",tz:curTz,lat:curPl.lat,lon:curPl.lon,label:curPl.title}, f=document.createDocumentFragment();
     const txt=sum.modeled?"Modeled for this spot, not measured: no weather station nearby had enough readings, so highs, lows and wind come from a forecast model and the other numbers are left out. Click a day to open the full numbers for it. Last 7 days.":
       "Last 7 days from the same weather stations as the tiles above: each station's own high, low and average for the day, then the middle value. Rain and snow are modeled (a forecast model's estimate, because most of these stations don't report rain amounts)"+(sum.precip?"":", and that part could not be loaded right now")+". Click a day to open the full numbers for it. Days are midnight to midnight local time.";
-    f.appendChild(section("Daily summary",summaryTable(cs,sum.rows),txt));
-    if(sumErr){ const when=new Date(sumAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",timeZone:curTz,timeZoneName:"short"}); f.appendChild(note("Couldn't update the daily summary, showing the one from "+when+".","note cvmsg err")); }
+    f.appendChild(section("Past days",summaryTable(cs,sum.rows),txt));
+    if(sumErr){ const when=new Date(sumAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",timeZone:curTz,timeZoneName:"short"}); f.appendChild(note("Couldn't update the past days, showing the one from "+when+".","note cvmsg err")); }
     sumBox.replaceChildren(f);
   }
   async function loadSum(pl,r){
@@ -3497,7 +3518,37 @@ function customView(){
   UPDATERS.push(()=>{ if(!curPl) return; if(!document.hidden&&Date.now()-fcTry>=(fc&&!fcErr?1800000:300000)) loadFc(curPl); else if(fc&&new Date().getHours()!==fcHour) drawFc(); });
   return wrap;
 }
-function forecastCards(s,fc){ const g=el("div","grid fc"); fc.slice(0,7).forEach(d=>{ const c=card(); c.appendChild(wxIcon(d.icon)); c.appendChild(el("div","d",d.tonight?"Tonight":d.day)); const hl=el("div","hl",d.hi==null?"–":fmt0(d.hi)+"°"); hl.appendChild(el("small",null," / "+(d.lo==null?"–":fmt0(d.lo)+"°"))); c.appendChild(hl); c.appendChild(el("div",null,d.phrase||"")); c.appendChild(el("p",null,(d.rainChance==null?"":d.rainChance+"% chance of rain · ")+(d.wind!=null?"wind "+d.wind+" mph "+(d.windDir||""):""))); if(d.text) c.appendChild(el("p",null,d.text.replace(/ \./g,"."))); { const sl=sunLine(s,d.date,true); if(sl) c.appendChild(el("p",null,sl)); } g.appendChild(c); }); return g; }
+const FCSEL=new Map();   /* which day is open, per place: survives the page redrawing itself */
+function forecastCards(s,fc){
+  const days=fc.slice(0,7), key=s.id||(s.lat+","+s.lon);
+  const temps=days.flatMap(d=>[d.hi,d.lo]).filter(v=>v!=null), lo=Math.min(...temps), span=Math.max(1,Math.max(...temps)-lo);
+  const name=d=>d.tonight?"Tonight":d.day;
+  const deg=v=>v==null?"–":fmt0(v)+"°";
+  const detail=d=>{ const x=el("div","dt"); x.appendChild(el("b",null,name(d)+": "+(d.phrase||"")));
+    x.appendChild(el("div",null,(d.hi==null?"":"High "+deg(d.hi)+", ")+"low "+deg(d.lo)));
+    const m=[d.rainChance==null?"":d.rainChance+"% chance of rain", d.wind!=null?"wind "+d.wind+" mph "+(d.windDir||""):""].filter(Boolean).join(" · "); if(m) x.appendChild(el("div",null,m));
+    if(d.text) x.appendChild(el("p",null,d.text.replace(/ \./g,".")));
+    const sl=sunLine(s,d.date,true); if(sl) x.appendChild(el("p",null,sl)); return x; };
+  const g=el("div","fl"), list=el("div","box"), side=el("div","box side"), rows=[], unders=[];
+  const phone=()=>window.matchMedia("(max-width:700px)").matches;
+  const show=()=>{ const v=FCSEL.get(key), i=days.findIndex(d=>d.date===v), wideI=i<0?0:i;
+    const openI=v===undefined?(phone()?-1:0):i;
+    rows.forEach((b,n)=>{ b.setAttribute("aria-expanded",phone()?n===openI:n===wideI); unders[n].classList.toggle("open",n===openI); });
+    side.textContent=""; if(days[wideI]) side.appendChild(detail(days[wideI])); };
+  days.forEach(d=>{ const b=el("button","fr"); b.type="button";
+    b.appendChild(el("span","dn",d.tonight?"Tonight":d.day.slice(0,3)));
+    b.appendChild(wxIcon(d.icon));
+    b.appendChild(el("span","pc"+(d.rainChance>=30?" wet":""),d.rainChance==null?"":d.rainChance+"%"));
+    const a=el("span","tn",deg(d.lo)); a.style.color=tempColor(d.lo); b.appendChild(a);
+    const bar=el("span","bar"), fill=el("i"), from=d.lo!=null?d.lo:d.hi, to=d.hi!=null?d.hi:d.lo;
+    if(from!=null){ fill.style.left="min("+((from-lo)/span*100)+"%, calc(100% - 7px))"; fill.style.width=((to-from)/span*100)+"%";
+      fill.style.background="linear-gradient(90deg,"+[0,.2,.4,.6,.8,1].map(f=>tempColor(from+(to-from)*f)).join(",")+")"; bar.appendChild(fill); }
+    b.appendChild(bar);
+    const h=el("span",null,deg(d.hi)); h.style.fontWeight=600; h.style.color=tempColor(d.hi); b.appendChild(h);
+    const u=el("div","under"); u.appendChild(detail(d));
+    b.addEventListener("click",()=>{ const open=b.getAttribute("aria-expanded")==="true"; FCSEL.set(key,phone()&&open?"":d.date); show(); });
+    rows.push(b); unders.push(u); list.appendChild(b); list.appendChild(u); });
+  g.appendChild(list); g.appendChild(side); show(); return g; }
 function render(){
   radarDestroy();
   fxReset(); UPDATERS.length=0; pruneOpen(); UPDATERS.push(alertNote); alertNote();
@@ -3515,11 +3566,11 @@ function render(){
     { const f=document.createDocumentFragment(); f.appendChild(alertsBlock(s)); f.appendChild(stationHead(s)); main.appendChild(section("Right now",f,"Data provided by Weather Underground. Stations are Acurite personal weather stations.")); }
     const fc=(DATA.forecast[s.id]||{}).days||[];
     { const hsec=hourlySection(s); if(hsec) main.appendChild(hsec); }
-    if(fc.length){ main.appendChild(section("Forecast",forecastCards(s,fc),"Forecast comes from the National Weather Service for this station's location, refreshed about once an hour. Chance of rain is the higher of the day and the night.")); }
+    if(fc.length){ main.appendChild(section("Daily",forecastCards(s,fc),"Forecast comes from the National Weather Service for this station's location, refreshed about once an hour. Chance of rain is the higher of the day and the night.")); }
     main.appendChild(radarSection(s));
     const mp=metricPanel(s,state.metric); main.appendChild(mp.node); draws=mp.charts;
     { const ri=recordInfo(s); const rn=ri&&ri.name?ri.name.replace(/\b([a-z])([a-z\x27]*)/gi,(m,a,b)=>a.toUpperCase()+b.toLowerCase()).replace(/ Ap$/,""):"";
-      main.appendChild(section("Daily summary",summaryTable(s),"Click a day to open the full numbers for it. Highs and lows are whole degrees because that is what the station reports."+(rn?" Records are from NOAA for "+rn+", the nearest weather station with a long history ("+ri.from+" to "+ri.to+")":"")+".")); }
+      main.appendChild(section("Past days",summaryTable(s),"Click a day to open the full numbers for it. Highs and lows are whole degrees because that is what the station reports."+(rn?" Records are from NOAA for "+rn+", the nearest weather station with a long history ("+ri.from+" to "+ri.to+")":"")+".")); }
     const gp=el("div");
     const ci=clearInfo(s);
     if(ci.recent.length){ const latest10=[...ci.recent].reverse().slice(0,10); gp.appendChild(buildTable(["Went quiet","Came back","Minutes"],latest10.map(g=>[mdy(g.from)+" "+hhmm(g.e0,s.tz),mdy(g.to)+" "+hhmm(g.e1,s.tz),g.min]),"scroll")); gp.appendChild(el("div","note","Latest 10 outages from the last "+HEALTH_DAYS+" days, newest first, whatever range is picked at the top.")); } else gp.appendChild(el("div","note","No outages in the last "+HEALTH_DAYS+" days."));
@@ -3584,7 +3635,7 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.5.4. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.6.0. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
     [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar and precipitation type from NOAA MRMS and HRRR (HRRR pictures by way of the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/"),"), with the Mesonet and ",A("RainViewer","https://www.rainviewer.com/")," as backups. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }
