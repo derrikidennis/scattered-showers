@@ -2,6 +2,10 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.5.2 (2027-01-02)
+
+- For a searched place, very heavy radar right over the spot can raise the banner rain two steps instead of one.
+
 ## 1.5.1 (2027-01-02)
 
 - The custom place view no longer shows an old "Alerts last checked" warning that belongs to the home stations.
