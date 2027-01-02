@@ -223,6 +223,7 @@ input[type=date]:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .rd .rd-map{height:380px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;isolation:isolate}
 .rd.fs .rd-map{cursor:grab}
 .rd .rd-map .leaflet-radar-pane>.leaflet-layer{transition:opacity .25s linear}   /* radar frames fade into each other instead of snapping */
+.rd .rd-map.noaa .leaflet-radar-pane>.leaflet-layer{transition:none}   /* NOAA frames are close together, a fade only dims them */
 .card.rd.fs{position:fixed;inset:0;z-index:1000;border-radius:0;display:flex;flex-direction:column;padding:12px;margin:0}
 .rd.fs .rd-map{flex:1;height:auto;border-radius:0}
 .rd .rd-msg{color:var(--gold);font-size:12.5px;margin-top:8px}
@@ -1305,7 +1306,7 @@ const RD_HRRR={ rain:[[214,239,208],[180,225,173],[115,196,118],[64,170,93],[17,
   frzr:[[254,222,207],[252,194,170],[252,149,118],[251,120,88],[242,71,52],[222,43,37],[182,19,25],[148,11,19]],
   sleet:[[238,236,244],[222,221,237],[190,191,221],[169,167,207],[136,133,190],[118,105,175],[94,58,152],[78,28,138]] };
 /* Snow runs pale to white on the dark map. On the light map white would vanish, so light mode runs soft blue to deep blue (heavier = darker). Rain, sleet and freezing rain are the same in both. */
-const RD_RAMP={ 1:IS_LIGHT?[[150,190,255],[70,125,225],[25,55,150]]:[[100,160,255],[180,215,255],[255,255,255]], 2:[[255,150,200],[255,60,160],[190,0,110]], 3:[[205,170,255],[150,95,235],[100,40,200]] };
+const RD_RAMP={ 1:IS_LIGHT?[[150,190,255],[70,125,225],[25,55,150]]:[[100,160,255],[180,215,255],[255,255,255]], 2:[[180,40,255],[140,15,220],[95,0,165]], 3:[[180,40,255],[140,15,220],[95,0,165]] };
 function rdDist(a,r,g,b){ const x=a[0]-r,y=a[1]-g,z=a[2]-b; return x*x+y*y+z*z; }
 function rdIsSnow(M,p){ const r=M[p],g=M[p+1],b=M[p+2], ds=rdDist(RD_MRMS_SNOW,r,g,b); if(ds>1600) return false;
   for(const c of RD_MRMS_OTHER) if(rdDist(c,r,g,b)<ds) return false; return true; }
@@ -1345,6 +1346,53 @@ function radarCompose(ctx,w,h,z,M,Hd){
       else d[i*4+3]=0; } }
   ctx.putImageData(id,0,0); return out;
 }
+/* ---------- NOAA composite radar (1.5.0) ----------
+   NOAA's MRMS "composite" picture (strongest echo at any height), a new one every 2 minutes. The picture comes already colored, so each
+   pixel is looked up in NOAA's own color key (NR_KEY, one color per 1 dBZ from -10 to 70) to get the strength back, then recolored. */
+const NR_KEY="c1c5b4,babfb4,b3b9b4,adb3b4,a7aeb4,a2a8b4,9ca3b4,969db4,8f97b4,858fb1,7b88ae,7181ab,687aa9,5f73a7,596fa5,536aa3,4c65a2,46609f,4566a4,4b75ad,5085b7,5595c0,5ba5ca,5cb1ca,5ab9c1,58c1b8,55c9af,53d1a6,4bd694,3dd677,30d65b,22d63e,15d622,0dce13,0dbe12,0caf11,0c9f10,0b8f0f,0b840e,0a7b0d,0a730c,096a0a,096209,216b08,538506,84a004,b5ba02,e6d400,fddd04,f8d30d,f4ca17,f0c120,ecb829,ecb229,f0b220,f4b217,f9b10e,fcb104,f50101,e30405,d00808,bd0b0b,ab0e0f,a30e0f,a60b0c,a90808,ac0505,af0101,fcf1ff,f6d5fe,f1b9fd,eb9dfc,e682fc,e574fc,eb74fd,f174fd,f675fe,fc74fe,a300f8,9300ef,8200e7".split(",").map(h=>[0,2,4].map(i=>parseInt(h.substr(i,2),16)));
+const NR_MEM=new Map();
+function nrDbz(r,g,b){ const key=(r<<16)|(g<<8)|b; let v=NR_MEM.get(key); if(v!==undefined) return v; let best=1e9;
+  for(let i=0;i<NR_KEY.length;i++){ const d=rdDist(NR_KEY[i],r,g,b); if(d<best){ best=d; v=i-10; } }
+  if(NR_MEM.size<20000) NR_MEM.set(key,v); return v; }
+/* green, yellow, red for rain, so it can't be mistaken for snow */
+const NR_STOPS=[[17,[17,213,24]],[21,[15,183,20]],[24,[11,136,15]],[28,[9,107,11]],[32,[9,94,9]],[33,[152,168,6]],[35,[193,189,5]],[38,[230,202,2]],[40,[255,206,0]],[43,[255,162,0]],[45,[255,130,0]],[48,[255,40,0]],[52,[210,0,0]],[58,[160,0,0]]];
+const NR_SNOW=IS_LIGHT?[[150,190,255],[70,125,225],[25,55,150]]:[[70,120,220],[140,190,255],[250,252,255]];
+const NR_ICE=[[180,40,255],[140,15,220],[95,0,165]];
+const nr01=x=>x<0?0:(x>1?1:x);
+function nrRain(v){ const S=NR_STOPS; if(v<=S[0][0]) return S[0][1]; for(let i=1;i<S.length;i++) if(v<=S[i][0]){ const a=S[i-1], b=S[i], f=(v-a[0])/(b[0]-a[0]); return [0,1,2].map(k=>a[1][k]+(b[1][k]-a[1][k])*f); } return S[S.length-1][1]; }
+function nrThree(R,u){ u=nr01(u)*2; const i=Math.min(1,Math.floor(u)), f=u-i; return [0,1,2].map(k=>R[i][k]+(R[i+1][k]-R[i][k])*f); }
+function nrBlur(a,n,r){ const t=new Float32Array(n*n), o=new Float32Array(n*n);
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ let s=0; for(let k=-r;k<=r;k++) s+=a[y*n+Math.min(n-1,Math.max(0,x+k))]; t[y*n+x]=s/(2*r+1); }
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ let s=0; for(let k=-r;k<=r;k++) s+=t[Math.min(n-1,Math.max(0,y+k))*n+x]; o[y*n+x]=s/(2*r+1); }
+  return o; }
+/* B = padded NOAA picture, M = padded MRMS precipitation type (or null), H = padded HRRR picture (or null). All n by n pixels; the middle size by size is the tile. */
+function nrCompose(out,B,M,H,n,pad){
+  const N=n*n, raw=new Float32Array(N), sn=new Float32Array(N), ic=new Float32Array(N); let anyS=false, anyI=false;
+  for(let i=0;i<N;i++){ const p=i*4; raw[i]=B[p+3]>128?Math.max(0,nrDbz(B[p],B[p+1],B[p+2])):0; }
+  const v=nrBlur(raw,n,1);
+  for(let i=0;i<N;i++){ const p=i*4;
+    if(M&&M[p+3]>128&&rdIsSnow(M,p)){ sn[i]=1; anyS=true; }
+    if(H&&H[p+3]>200&&v[i]>=14&&rdIceKind(H[p],H[p+1],H[p+2])){ ic[i]=1; anyI=true; } }
+  const S=anyS?nrBlur(nrBlur(sn,n,3),n,3):null, I=anyI?nrBlur(ic,n,1):null, size=out.width, d=out.data, seen={snow:0,ice:0};
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++){ const i=(y+pad)*n+x+pad, p=(y*size+x)*4, q=v[i];
+    let al=nr01((q-15)/3), c=al?nrRain(q):[0,0,0];
+    const ws=S?nr01((S[i]-0.35)/0.3):0;
+    if(ws>0){ const as=nr01((q-10)/4); if(as>0){ const s=nrThree(NR_SNOW,(q-12)/24); c=al?[0,1,2].map(k=>c[k]+(s[k]-c[k])*ws):s; al=al+(as-al)*ws; if(ws>0.5) seen.snow++; } }
+    const wi=I?nr01((I[i]-0.2)/0.3):0;
+    if(wi>0){ const s=nrThree(NR_ICE,(q-15)/30); c=al?[0,1,2].map(k=>c[k]+(s[k]-c[k])*wi):s; al=Math.max(al,wi); if(wi>0.5) seen.ice++; }
+    d[p]=c[0]; d[p+1]=c[1]; d[p+2]=c[2]; d[p+3]=al*255; }
+  return seen; }
+/* NOAA stops answering for a few minutes when a browser asks too hard (seen 2027-01-01), so ask for at most 4 pictures at a time, in big squares. */
+const NR_Q={busy:0,wait:[]};
+function nrSlot(){ return new Promise(res=>{ const go=()=>{ NR_Q.busy++; res(()=>{ NR_Q.busy--; const nx=NR_Q.wait.shift(); if(nx) nx(); }); }; if(NR_Q.busy<4) go(); else NR_Q.wait.push(go); }); }
+const NR_OWS="https://opengeo.ncep.noaa.gov/geoserver/conus/conus_cref_qcd/ows?service=WMS&version=1.3.0&";
+/* NOAA's pictures are not on even minutes, so ask it which times it has. Returns the last hour, oldest first. */
+async function nrTimes(){ const c=new AbortController(), to=setTimeout(()=>c.abort(),8000);
+  try{ const x=await fetch(NR_OWS+"request=GetCapabilities&x="+Math.floor(Date.now()/30000),{signal:c.signal}).then(r=>r.ok?r.text():"");
+    const m=x.match(/<Dimension name="time"[^>]*>([^<]+)</); if(!m) return [];
+    const all=m[1].trim().split(",").map(s=>({t:Date.parse(s),iso:s})).filter(o=>isFinite(o.t)); if(!all.length) return [];
+    const last=all[all.length-1].t; return all.filter(o=>o.t>=last-3600000);
+  }catch(e){ return []; } finally{ clearTimeout(to); } }
 function hourlySection(s,hsIn){
   const hs=hsIn||((DATA.hourly||{})[s.id]||{}).hours||[];
   const now=Date.now(), list=hs.filter(h=>new Date(h.t).getTime()+3600000>now).slice(0,48);
@@ -1394,7 +1442,10 @@ function hourlySection(s,hsIn){
 }
 function radarSection(s,ext){
   if(typeof L==="undefined") return section("Radar",el("div","note","The map library did not load, so there is no radar on this page."));
-  const STEP=300000, FRAMES=12, FRAME_MS=550, HOLD_LAST=1600;
+  const STEP=300000, FRAMES=12, FRAME_MS=550, NR_MS=230, HOLD_LAST=1600, PAD=8;
+  /* phones and tablets show every other NOAA picture (4 minutes apart), to use half the memory and data */
+  const thin=!!(window.matchMedia&&window.matchMedia("(pointer:coarse)").matches);
+  const nrPick=list=>thin?list.filter((o,i)=>(list.length-1-i)%2===0):list;
   const SPEED_KEY="ss.radarSpeed", SNAP=6;                                   /* speed slider 0..100, 50 = Normal; remembered on this device */
   let speed=50; try{ const sv=parseInt(localStorage.getItem(SPEED_KEY),10); if(sv>=0&&sv<=100) speed=sv; }catch(e){}
   const mult=()=>Math.pow(2.2,(50-speed)/50);                                 /* 0 -> 2.2x slower, 50 -> 1x, 100 -> 2.2x faster */
@@ -1418,7 +1469,7 @@ function radarSection(s,ext){
   const alBtn=el("button",null,"Alert outlines: on"); alBtn.type="button"; alBtn.setAttribute("aria-pressed","true"); ctl.appendChild(alBtn); const alInfo=el("span","rd-time"); ctl.appendChild(alInfo); c.appendChild(ctl);
   const mapEl=el("div","rd-map"); mapEl.title="Click for full screen"; c.appendChild(mapEl);
   const msg=el("div","rd-msg"); c.appendChild(msg);
-  const inst={ map:null, frames:[], cur:0, playing:true, fs:false, source:"iem", visible:true, timers:[], ints:[], io:null, onKey:null, dead:false };
+  const inst={ map:null, frames:[], cur:0, playing:true, fs:false, source:"noaa", visible:true, timers:[], ints:[], io:null, onKey:null, dead:false };
   const later=(fn,ms)=>{ const t=setTimeout(fn,ms); inst.timers.push(t); return t; };
   const Radar=L.GridLayer.extend({ createTile:function(co,done){
     const sz=this.getTileSize(), t=document.createElement("canvas"); t.width=sz.x; t.height=sz.y;
@@ -1439,17 +1490,42 @@ function radarSection(s,ext){
         if(res.snow||res.frzr||res.sleet){ f.types=f.types||{}; ["snow","frzr","sleet"].forEach(k=>{ if(res[k]) f.types[k]=1; }); if(inst.frames[inst.cur]===f) updateLegend(); }
       }); });
     return t; } });
+  const NoaaRadar=L.GridLayer.extend({ createTile:function(co,done){
+    const size=this.getTileSize().x, n=size+2*PAD, t=document.createElement("canvas"); t.width=t.height=size;
+    const self=this, f=this.options.frame;
+    const raw=url=>new Promise(res=>{ const im=new Image(); im.crossOrigin="anonymous"; const to=setTimeout(()=>{ im.onload=im.onerror=null; res(null); },9000);
+      im.onload=()=>{ clearTimeout(to); res(im); }; im.onerror=()=>{ clearTimeout(to); res(null); }; im.src=url; });
+    const load=url=>url.indexOf("opengeo")<0?raw(url):nrSlot().then(free=>(self._map?raw(url):Promise.resolve(null)).then(im=>{ free(); return im; }));
+    const loadTry=(url,k)=>load(url).then(im=>(im||k<=0||!self._map)?im:new Promise(r=>setTimeout(r,1500)).then(()=>loadTry(url+(url.indexOf("?")<0?"?":"&")+"r="+k,k-1)));
+    /* squares are 512 pixels (a quarter as many requests), so one covers the same ground as a normal square one zoom level out */
+    const S=2*40075016.6855784/Math.pow(2,co.z), hco={x:co.x,y:co.y,z:co.z-1}, e=S*PAD/size, x0=-20037508.3428+co.x*S, y1=20037508.3428-co.y*S;
+    const wms=(layer,iso)=>"https://opengeo.ncep.noaa.gov/geoserver/conus/"+layer+"/ows?service=WMS&version=1.3.0&request=GetMap&layers="+layer+"&styles=&format=image/png&transparent=true&crs=EPSG:3857&bbox="+[x0-e,y1-S-e,x0+S+e,y1+e].join(",")+"&width="+n+"&height="+n+"&time="+iso;
+    /* pad=true: the picture is only tile sized (HRRR), so its edge pixels are stretched out into the margin */
+    const px=(im,pad)=>{ if(!im) return null; try{ const c=document.createElement("canvas"); c.width=c.height=n; const x=c.getContext("2d",{willReadFrequently:true}); x.imageSmoothingEnabled=false;
+        if(pad){ x.drawImage(im,0,0,n,n); x.clearRect(PAD,PAD,size,size); x.drawImage(im,PAD,PAD,size,size); } else x.drawImage(im,0,0,n,n);
+        return x.getImageData(0,0,n,n).data; }catch(err){ return null; } };
+    loadTry(wms("conus_cref_qcd",f.iso),1).then(base=>{ if(!self._map) return; const B=px(base); if(!B){ done(new Error("tile"),t); return; }
+      let any=false; for(let i=3;i<B.length;i+=4) if(B[i]){ any=true; break; }
+      if(!any){ done(null,t); return; }
+      const x=t.getContext("2d"), paint=(M,H)=>{ const out=x.createImageData(size,size), seen=nrCompose(out,B,M,H,n,PAD); x.putImageData(out,0,0); return seen; };
+      try{ paint(null,null); }catch(err){}
+      done(null,t);                                                         /* show the rain now; snow and ice colors follow */
+      const typIso=new Date(Math.floor(f.t/600000)*600000)   /* rain or snow changes slowly: one type picture per 10 minutes */.toISOString().slice(0,19)+"Z";
+      Promise.all([loadTry(wms("conus_pcpn_typ",typIso),1),loadTry(hrrrUrl(hco,f.t),0).then(m=>m||loadTry(hrrrUrl(hco,f.t,1),0)).then(m=>m||loadTry(hrrrUrl(hco,f.t,2),1))]).then(r=>{ if(!self._map) return;
+        let seen={}; try{ seen=paint(px(r[0]),px(r[1],true)); }catch(err){}
+        if(seen.snow>40||seen.ice>40){ f.types=f.types||{}; if(seen.snow>40) f.types.snow=1; if(seen.ice>40) f.types.ice=1; if(inst.frames[inst.cur]===f) updateLegend(); }
+      }); });
+    return t; } });
   const mrmsUrl=(co,ms)=>{ const S=40075016.6855784/Math.pow(2,co.z), x0=-20037508.3428+co.x*S, y1=20037508.3428-co.y*S, iso=new Date(Math.round(ms/120000)*120000).toISOString().slice(0,19)+"Z";
     return "https://opengeo.ncep.noaa.gov/geoserver/conus/conus_pcpn_typ/ows?service=WMS&version=1.3.0&request=GetMap&layers=conus_pcpn_typ&styles=&format=image/png&transparent=true&crs=EPSG:3857&bbox="+[x0,y1-S,x0+S,y1].join(",")+"&width=256&height=256&time="+iso; };
   const hrrrUrl=(co,ms,back)=>{ const H=Math.floor((ms-3600000)/3600000)*3600000-(back||0)*3600000, F=Math.min(1080,Math.max(0,Math.round((ms-H)/900000)*15)), d=new Date(H);
     return "https://iem.weather.im/cache/tile.py/1.0.0/hrrr::REFP-F"+String(F).padStart(4,"0")+"-"+d.getUTCFullYear()+p2(d.getUTCMonth()+1)+p2(d.getUTCDate())+p2(d.getUTCHours())+"00/"+co.z+"/"+co.x+"/"+co.y+".png"; };
   const lg=el("div","rd-leg"); lg.style.display="none";
-  function updateLegend(){ const f=inst.frames[inst.cur], ty=(f&&f.types)||{}; lg.textContent=""; if(!ty.snow&&!ty.frzr&&!ty.sleet){ lg.style.display="none"; return; }
+  function updateLegend(){ const f=inst.frames[inst.cur], ty=(f&&f.types)||{}, ice=ty.ice||ty.frzr||ty.sleet; lg.textContent=""; if(!ty.snow&&!ice){ lg.style.display="none"; return; }
+    const grad=R=>"linear-gradient(90deg,rgb("+R[0].join(",")+"),rgb("+R[2].join(",")+"))";
     const row=(g,txt)=>{ const r=el("div"); const sw=el("span","sw"); sw.style.background=g; r.appendChild(sw); r.appendChild(document.createTextNode(txt)); lg.appendChild(r); };
-    if(ty.snow) row("linear-gradient(90deg,rgb("+RD_RAMP[1][0].join(",")+"),rgb("+RD_RAMP[1][2].join(",")+"))","Snow");
-    if(ty.frzr) row("linear-gradient(90deg,rgb(255,150,200),rgb(190,0,110))","Freezing rain");
-    if(ty.sleet) row("linear-gradient(90deg,rgb(205,170,255),rgb(100,40,200))","Sleet");
-    if(ty.frzr||ty.sleet) lg.appendChild(el("small",null,"Ice type is from a forecast model and can be off."));
+    if(ty.snow) row(grad(NR_SNOW),"Snow");
+    if(ice){ row(grad(NR_ICE),"Ice (sleet or freezing rain)"); lg.appendChild(el("small",null,"Ice comes from a forecast model and can be off.")); }
     lg.style.display=""; }
   const iemUrl=ms=>{ const d=new Date(ms); return "https://iem.weather.im/c/tile.py/1.0.0/ridge::USCOMP-N0Q-"+d.getUTCFullYear()+p2(d.getUTCMonth()+1)+p2(d.getUTCDate())+p2(d.getUTCHours())+p2(d.getUTCMinutes())+"/{z}/{x}/{y}.png"; };
   const iemNewest=()=>Math.floor((Date.now()-120000)/STEP)*STEP;      /* two minutes of slack so the frame is surely there */
@@ -1457,12 +1533,13 @@ function radarSection(s,ext){
   const RVCREDIT='Weather data by <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a>';
   function makeLayer(f){
     if(f.rv) return L.tileLayer(f.url,{pane:"radar",maxNativeZoom:7,maxZoom:11,opacity:0,keepBuffer:0});
+    if(f.iso) return new NoaaRadar({pane:"radar",frame:f,tileSize:512,maxNativeZoom:9,maxZoom:11,opacity:0,keepBuffer:0});
     return new Radar({pane:"radar",url:f.url,frame:f,maxNativeZoom:10,maxZoom:11,opacity:0,keepBuffer:0});
   }
   function ensure(i){ const f=inst.frames[i]; if(!f||f.layer) return; f.err=0; f.ok=0;
     f.layer=makeLayer(f);
     f.layer.on("tileerror",()=>{ f.err++; }); f.layer.on("tileload",()=>{ f.ok++; });
-    f.layer.on("load",()=>{ f.ready=true; if(!f.rv&&f.err>0&&f.ok===0&&inst.source==="iem") later(fallback,0); });
+    f.layer.on("load",()=>{ f.ready=true; if(!f.rv&&f.err>0&&f.ok===0&&inst.source!=="rv") later(fallback,0); });
     f.layer.addTo(inst.map); }
   function clearFrames(){ inst.frames.forEach(f=>{ if(f.layer){ f.layer.off(); inst.map.removeLayer(f.layer); } }); inst.frames=[]; inst.timers.forEach(clearTimeout); inst.timers=[]; }
   function show(i){
@@ -1470,7 +1547,7 @@ function radarSection(s,ext){
     fr.forEach((f,k)=>{ if(f.layer) f.layer.setOpacity(k===inst.cur?0.85:0); });
     updateLegend(); slider.value=inst.cur; const f=fr[inst.cur], ago=Math.round((Date.now()-f.t)/60000);
     rtime.textContent=""; const b=el("b",null,fmtTime(f.t)); rtime.appendChild(b); rtime.appendChild(document.createTextNode(" ("+ago+" min ago)")); }
-  function schedule(){ if(inst.dead||!inst.playing) return; const t=setTimeout(tick,Math.round(((inst.cur>=inst.frames.length-1)?HOLD_LAST:FRAME_MS)*mult())); inst.timers.push(t); }
+  function schedule(){ if(inst.dead||!inst.playing) return; const t=setTimeout(tick,Math.round(((inst.cur>=inst.frames.length-1)?HOLD_LAST:(inst.source==="noaa"?NR_MS:FRAME_MS))*mult())); inst.timers.push(t); }
   function tick(){ if(inst.dead||!inst.playing) return;
     if(inst.visible&&!document.hidden&&inst.frames.length){ const nx=inst.cur>=inst.frames.length-1?0:inst.cur+1;
       if(inst.frames[nx].rv&&!inst.frames[nx].ready){ later(tick,500); return; }       /* RainViewer frame still loading: wait for it */
@@ -1481,14 +1558,20 @@ function radarSection(s,ext){
   function buildFrames(){
     clearFrames(); msg.textContent="";
     const done=()=>{ slider.max=Math.max(0,inst.frames.length-1); inst.cur=inst.frames.length-1; show(inst.cur);
-      if(inst.source==="iem") inst.frames.forEach((f,k)=>later(()=>ensure(k),k*120));          /* IEM: load all frames, gently */
+      if(inst.source!=="rv"){ const gap=inst.source==="noaa"?300:120; inst.frames.forEach((f,k)=>later(()=>ensure(k),(inst.frames.length-1-k)*gap)); }          /* NOAA and IEM: load all frames, newest first, gently */
       else inst.frames.forEach((f,k)=>later(()=>ensure(k),k*4500));                           /* RainViewer: a frame every 4.5 s keeps us under their 100 requests a minute */
       if(inst.playing) schedule(); };
-    if(inst.source==="iem"){ const nw=iemNewest(); for(let j=0;j<FRAMES;j++){ const t=nw-(FRAMES-1-j)*STEP; inst.frames.push({t:t,url:iemUrl(t)}); } done(); }
+    mapEl.classList.toggle("noaa",inst.source==="noaa");
+    if(inst.source==="noaa"){ nrTimes().then(list=>{ if(inst.dead||inst.source!=="noaa") return;
+        if(!list.length||Date.now()-list[list.length-1].t>1200000){ fallback(); return; }   /* no answer, or NOAA's newest picture is over 20 minutes old */
+        inst.frames=nrPick(list).map(o=>({t:o.t,iso:o.iso})); done(); }); }
+    else if(inst.source==="iem"){ const nw=iemNewest(); for(let j=0;j<FRAMES;j++){ const t=nw-(FRAMES-1-j)*STEP; inst.frames.push({t:t,url:iemUrl(t)}); } done(); }
     else fetch("https://api.rainviewer.com/public/weather-maps.json").then(r=>r.json()).then(j=>{ if(inst.dead) return;
       inst.frames=j.radar.past.map(p=>({t:p.time*1000,rv:true,url:j.host+p.path+"/256/{z}/{x}/{y}/2/1_0.png"})); done(); })
       .catch(()=>{ msg.textContent="No radar right now: neither the Iowa Environmental Mesonet nor RainViewer answered."; }); }
-  function fallback(){ if(inst.source!=="iem"||inst.dead) return; inst.source="rv"; credits(); buildFrames();
+  function fallback(){ if(inst.dead) return;
+    if(inst.source==="noaa"){ inst.source="iem"; buildFrames(); msg.textContent="NOAA's radar did not answer, so this is the backup from the Iowa Environmental Mesonet (a picture every 5 minutes)."; return; }
+    if(inst.source!=="iem") return; inst.source="rv"; credits(); buildFrames();
     msg.textContent="The Iowa Environmental Mesonet did not answer, so this is RainViewer (a frame every 10 minutes). It loads over the first minute."; }
   function setFS(on){ inst.fs=on; c.classList.toggle("fs",on); exp.textContent=on?"Close":"Full screen"; document.body.style.overflow=on?"hidden":"";
     ["dragging","scrollWheelZoom","doubleClickZoom","boxZoom","keyboard","touchZoom"].forEach(h=>{ if(inst.map[h]) on?inst.map[h].enable():inst.map[h].disable(); });
@@ -1500,7 +1583,7 @@ function radarSection(s,ext){
     const map=inst.map=L.map(mapEl,{center:[s.lat,s.lon],zoom:8,minZoom:5,maxZoom:11,zoomControl:false,dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false,tap:false,attributionControl:false});
     inst.zoomCtl=L.control.zoom({position:"topleft"});
     L.control.attribution({prefix:false}).addTo(map);
-    map.attributionControl.addAttribution('Radar: <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">Iowa Environmental Mesonet</a> (NWS NEXRAD). Precipitation type: NOAA MRMS and HRRR');
+    map.attributionControl.addAttribution('Radar and precipitation type: NOAA MRMS and HRRR. Backup: <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>');
     map.attributionControl.addAttribution('&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>');
     if(CARTO_KEY) L.tileLayer("https://basemaps.cartocdn.com/rastertiles/"+(IS_LIGHT?"light_all":"dark_all")+"/{z}/{x}/{y}.png?key="+CARTO_KEY,{maxNativeZoom:14,maxZoom:11,keepBuffer:0}).addTo(map);
     else msg.textContent="The map key file (assets/carto_key.md) was not found when this page was built, so there is no base map under the radar.";
@@ -1517,6 +1600,14 @@ function radarSection(s,ext){
       speed=v; paintSpeed(); try{ localStorage.setItem(SPEED_KEY,String(v)); }catch(e){} });
     slider.addEventListener("input",()=>{ inst.playing=false; play.textContent="Play"; show(parseInt(slider.value,10)); });
     if("IntersectionObserver" in window){ inst.io=new IntersectionObserver(e=>{ inst.visible=e[0].isIntersecting; }); inst.io.observe(c); }
+    /* NOAA: look every 30 seconds for a newer picture */
+    inst.ints.push(setInterval(()=>{ if(inst.source!=="noaa"||!inst.frames.length||document.hidden) return;
+      nrTimes().then(list=>{ if(inst.dead||inst.source!=="noaa"||!list.length) return;
+        const last=inst.frames[inst.frames.length-1].t, newest=list[list.length-1]; if(newest.t<last+(thin?230000:100000)) return;
+        const add=nrPick(list).filter(o=>o.t>last).map(o=>({t:o.t,iso:o.iso})); if(!add.length) return;
+        inst.frames.push(...add); let cut=0; while(inst.frames.length&&inst.frames[0].t<newest.t-3600000){ const old=inst.frames.shift(); cut++; if(old.layer){ old.layer.off(); map.removeLayer(old.layer); } }
+        inst.frames.forEach((f,k)=>{ if(!f.layer) later(()=>ensure(inst.frames.indexOf(f)),200); });
+        slider.max=Math.max(0,inst.frames.length-1); inst.cur=Math.max(0,inst.cur-cut); show(inst.cur); }); },60000));
     /* a new frame arrives: add it at the end, drop the oldest */
     inst.ints.push(setInterval(()=>{ if(inst.source!=="iem"||!inst.frames.length) return; const nw=iemNewest(), last=inst.frames[inst.frames.length-1].t;
       if(nw>last){ inst.frames.push({t:nw,url:iemUrl(nw)}); const old=inst.frames.shift(); if(old.layer) map.removeLayer(old.layer); ensure(inst.frames.length-1); slider.max=Math.max(0,inst.frames.length-1); inst.cur=Math.max(0,inst.cur-1); show(inst.cur); } },20000));
@@ -1556,7 +1647,7 @@ function radarSection(s,ext){
     buildFrames(); };
   inst.destroy=function(){ inst.dead=true; inst.timers.forEach(clearTimeout); inst.ints.forEach(clearInterval); if(inst.io) inst.io.disconnect(); if(inst.onKey) document.removeEventListener("keydown",inst.onKey); if(inst.fs) document.body.style.overflow=""; inst.frames.forEach(f=>{ if(f.layer){ f.layer.off(); try{ inst.map.removeLayer(f.layer); }catch(e){} } }); if(inst.map) inst.map.remove(); };
   RADAR=inst; requestAnimationFrame(()=>{ if(RADAR===inst) inst.init(); });
-  return section("Radar",c,"Radar from the Iowa Environmental Mesonet (National Weather Service NEXRAD), a new picture every 5 minutes. Click the map for full screen, then click an outline for details. Outlines are National Weather Service watches (dashed) and warnings (solid), colored by type. Snow shows in "+(IS_LIGHT?"blue, deeper where it is heavier":"blue and white")+", freezing rain in pink and sleet in purple. Faint blue echoes and isolated specks are often not rain, so they are hidden unless they are snow or ice.");
+  return section("Radar",c,"Radar from NOAA (MRMS), the strongest echo at any height, a new picture every 2 minutes (every 4 on phones and tablets). Click the map for full screen, then click an outline for details. Outlines are National Weather Service watches (dashed) and warnings (solid), colored by type. Rain runs green, yellow, orange, red. Snow shows in "+(IS_LIGHT?"blue, deeper where it is heavier":"blue and white")+" and ice (sleet or freezing rain) in violet. Very faint echoes are often not rain, so they are hidden.");
 }
 
 /* ---------- Custom location lookup (step 3a, 2026-11-19) ----------
@@ -3490,9 +3581,9 @@ function init(){
   window.addEventListener("popstate",()=>{ state.station="all"; state.metric="temp"; readHash(); sel.value=state.station; if(state.range==="custom"){ dFrom.value=state.from; dTo.value=state.to; } mk(); status(); closeDates(); if(phone()) closePanel(); render(); window.scrollTo(0,0); });
   mk();
   { const sl=document.getElementById("stationsLine"); sl.textContent=""; const a1=document.createElement("span"); a1.textContent=ST.map(short).join(" · "); const a2=document.createElement("span"); a2.className="more"; a2.textContent="or any place you pick"; sl.appendChild(a1); sl.appendChild(a2); }
-  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.4.3. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
+  const FOOT=document.getElementById("foot"); FOOT.textContent="Scattered Showers 1.5.0. Data provided by Weather Underground (personal weather stations), history collected every 15 minutes by wu_collect.py and saved in monthly CSV files, plus a live reading every 5 minutes for the Right now cards. Forecast: National Weather Service. Alerts: National Weather Service (api.weather.gov), checked every 5 minutes for each station's chosen address by wx_alerts.py. Pressure is the average of each 5-minute min and max, so it is rounded to 0.1 in. Right now cards use a live reading when it is newer than the saved history. Page built "+stamp(BUILT)+" "+zoneAbbr(BUILT)+" · history saved since "+((d)=>{const p=d.split("-"); return (+p[1])+"/"+(+p[2]);})(DATA.start)+".";
   { const A=(t,u)=>{ const a=document.createElement("a"); a.textContent=t; a.href=u; a.target="_blank"; a.rel="noopener"; return a; }, cr=document.createElement("p"); cr.style.marginTop="10px";
-    [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar from the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/")," (NWS NEXRAD), with rainfall and precipitation type from NOAA MRMS and HRRR, and ",A("RainViewer","https://www.rainviewer.com/")," as a backup. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
+    [ "Credits: weather data by ",A("Open-Meteo.com","https://open-meteo.com/")," (",A("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"). Place search and map data © ",A("OpenStreetMap contributors","https://www.openstreetmap.org/copyright")," (ODbL), map tiles by ",A("CARTO","https://carto.com/attributions"),". Radar and precipitation type from NOAA MRMS and HRRR (HRRR pictures by way of the ",A("Iowa Environmental Mesonet","https://mesonet.agron.iastate.edu/"),"), with the Mesonet and ",A("RainViewer","https://www.rainviewer.com/")," as backups. Observations, forecasts and alerts: the ",A("National Weather Service","https://www.weather.gov/"),". Town sizes: ",A("U.S. Census Bureau","https://www.census.gov/programs-surveys/popest.html")," population estimates. Address lookup: U.S. Census Geocoder. ZIP lookup: ",A("Zippopotam.us","https://zippopotam.us/"),". Airport list: ",A("OurAirports","https://ourairports.com/data/")," (public domain). Code libraries: Leaflet (BSD 2-Clause), Lucide (ISC) and polygon-clipping (MIT, Mike Fogel, from martinez by Alexander Milevski)." ].forEach(x=>cr.appendChild(typeof x==="string"?document.createTextNode(x):x));
     FOOT.appendChild(cr); }
   const view=restoreView(); CV_RESTORE=(view&&view.c&&typeof view.c.lat==="number"&&typeof view.c.lon==="number"&&view.c.label)?view.c:null;
   initRefresh();

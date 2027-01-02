@@ -2,6 +2,12 @@
 
 Scattered Showers, newest first. Version numbers: the first number changes for a rebuild, the middle one when something new is added, the last one for fixes.
 
+## 1.5.0 (2027-01-01)
+
+- New radar from NOAA: a picture every 2 minutes (every 4 on phones and tablets), showing the strongest echo at any height.
+- Rain runs green, yellow, orange, red. Snow has soft edges. Sleet and freezing rain share one violet color.
+- If NOAA does not answer, the page uses the earlier radar source.
+
 ## 1.4.3 (2027-01-01)
 
 - The overview checks for newer readings every time you return to it, and tries again if a check fails.
